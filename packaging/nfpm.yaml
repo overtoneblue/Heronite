@@ -82,6 +82,7 @@ overrides:
       - libfontconfig1
     recommends:
       - libwebkit2gtk-4.1-0
+      - zstd
       - mesa-vulkan-drivers | vulkan-icd
       - xdg-utils
       - pkexec | policykit-1
@@ -98,6 +99,7 @@ overrides:
       - fontconfig
     recommends:
       - webkit2gtk4.1
+      - zstd
       - mesa-vulkan-drivers
       - xdg-utils
       - polkit
@@ -114,7 +116,8 @@ overrides:
       - wayland
       - fontconfig
     recommends:
-      - "webkit2gtk-4.1: Epic Games login window"
+      - "webkit2gtk-4.1: Epic Games and Xbox sign-in windows"
+      - "zstd: extract the Xbox client"
       - "vulkan-driver: GPU rendering"
       - "xdg-utils: open links and folders"
       - "polkit: install updates from the app"

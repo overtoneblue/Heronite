@@ -144,6 +144,7 @@ pub struct Run<'a> {
     timeout: Option<Duration>,
     grace: Duration,
     term_group: bool,
+    cancel_by_eof: bool,
     lines: bool,
     keep: bool,
 }
@@ -157,6 +158,7 @@ impl Default for Run<'_> {
             timeout: None,
             grace: Duration::from_secs(15),
             term_group: true,
+            cancel_by_eof: false,
             lines: false,
             keep: true,
         }
@@ -170,6 +172,12 @@ impl<'a> Run<'a> {
     /// Stop when another thread calls [`Cancel::request`].
     pub fn cancel(mut self, cancel: &'a Cancel) -> Self {
         self.cancel = Some(cancel);
+        self
+    }
+    /// Keep stdin open until cancellation. Helpers using EOF as their stop
+    /// signal need time to save resume data and reap their own workers.
+    pub fn cancel_by_eof(mut self) -> Self {
+        self.cancel_by_eof = true;
         self
     }
     /// Stop when the function returns true (polled every ~100 ms).
@@ -212,21 +220,29 @@ impl<'a> Run<'a> {
         self
     }
 
-    /// Spawns `cmd` (guarded, stdin closed, stdout / stderr captured) and
+    /// Spawns `cmd` (by default guarded, stdin closed, stdout / stderr captured) and
     /// waits for it. `Err` means it could not be started.
     pub fn run(mut self, cmd: &mut Command) -> io::Result<RunOutput> {
-        guard(cmd);
-        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // EOF also works if our process exits abruptly. PDEATHSIG would
+        // kill the supervisor before it can stop its separate workers.
+        if self.cancel_by_eof {
+            os::new_helper_group(cmd);
+        } else {
+            guard(cmd);
+        }
+        cmd.stdin(if self.cancel_by_eof { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = spawn(cmd)?;
         let pid = child.id() as i32;
         let local = Cancel::default();
         let cancel = self.cancel.unwrap_or(&local);
         cancel.group.store(self.term_group, Ordering::SeqCst);
         cancel.asked.store(false, Ordering::SeqCst);
-        cancel.pid.store(pid, Ordering::SeqCst);
-        // A cancel requested before the pid was known.
-        if cancel.is_requested() {
-            cancel.request();
+        // Publishing the pid lets Cancel::request send a signal directly.
+        if !self.cancel_by_eof {
+            cancel.pid.store(pid, Ordering::SeqCst);
+            if cancel.is_requested() {
+                cancel.request();
+            }
         }
         let result = self.wait(&mut child, pid, cancel);
         // Whatever of the process group is left (download workers).
@@ -295,7 +311,9 @@ impl<'a> Run<'a> {
                 match term_sent_at {
                     None => {
                         term_sent_at = Some(Instant::now());
-                        cancel.ask(pid);
+                        if child.stdin.take().is_none() {
+                            cancel.ask(pid);
+                        }
                     }
                     Some(at) if at.elapsed() > self.grace => signal(pid, Signal::Kill, true),
                     _ => {}
@@ -593,6 +611,22 @@ mod tests {
         t.join().unwrap();
         assert!(wait_dead(pid, 5), "helper {pid} survived its spawning thread");
         unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
+    }
+
+    #[test]
+    fn cancelling_on_eof_allows_the_helper_to_finish_its_bookkeeping() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cmd = script(dir.path(), "echo ready; read -r line || echo saved");
+        let cancel = Cancel::new();
+        let mut stop = |line: &str| {
+            if line == "ready" {
+                cancel.request();
+            }
+        };
+        let out = Run::new().cancel_by_eof().cancel(&cancel).on_line(&mut stop).timeout(Duration::from_secs(5)).run(&mut cmd).unwrap();
+        assert!(out.aborted && !out.timed_out);
+        assert_eq!(out.stdout_text(), "ready\nsaved\n");
+        assert_eq!(out.code, Some(0));
     }
 
     #[test]

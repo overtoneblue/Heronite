@@ -4137,6 +4137,8 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "heronite-data",
+ "heronite-i18n",
+ "heronite-launch",
  "heronite-platform",
  "log",
  "roxmltree 0.21.1",

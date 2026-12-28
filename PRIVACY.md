@@ -25,10 +25,11 @@ A portable copy keeps all of it in its own folder. See [Files and folders](https
 
 ## Sign-ins, keys and passwords
 
-You sign in to Epic Games, GOG, Amazon, itch.io, Xbox and EA on the store's own login page, so Heronite never sees those passwords. It keeps the session the store gives back:
+You enter your password on the sign-in page of Epic Games, GOG, Amazon, itch.io, Xbox or EA. Heronite never receives those passwords. Where the session is stored depends on the store and your operating system.
 
 - **Epic Games, GOG, Amazon and itch.io:** kept by [legendary](https://github.com/derrod/legendary), [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl), [nile](https://github.com/imLinguin/nile) and itch.io's butler in their folders inside the data folder. These are ordinary files that any program running as your user can read. Heroic stores them the same way.
-- **Xbox, EA and extension sign-ins:** sealed with Windows DPAPI, so only your Windows user on that PC can open them. On Linux, EA and extension sign-ins go to the system keyring.
+- **Xbox, EA and extension sign-ins** are sealed with Windows DPAPI on Windows. On Linux, EA and extension sign-ins go to the system keyring.
+- **Xbox on Linux** uses the third-party [Ferestre](https://github.com/icex/ferestre) package. When you choose to sign in, its Xodus client opens a Microsoft sign-in window, can register this PC with Microsoft and stores credentials in the system keyring. Microsoft does not officially support this integration. We cannot rule out account restrictions. Heronite keeps the selected profile ID, gamertag, installation records and per-player game data locally under `tools/xbox`. Companion packages install in a hidden `.heronite-<product-id>` folder next to the game. The Proton prefix stays in `tools/xbox` when you uninstall. Heronite disables Ferestre’s game activity sharing with Xbox friends. Games may still share activity through their own online services. Signing out clears the profile's session through Xodus. It keeps your games and saves and does not deregister the PC.
 
 A few things are typed into Heronite itself:
 
@@ -50,6 +51,7 @@ Heronite's own features connect to the services below. Each one sees your IP add
 | Service | When | What it receives |
 |---|---|---|
 | The stores you sign in to (Epic Games, GOG, Amazon, itch.io, Xbox, EA) | Listing, installing and updating your games, cloud saves, achievements | Your session for that store |
+| Microsoft Store and Game Pass public catalogues | Browsing PC Game Pass and looking up Xbox games on Linux | Region, language and product IDs. Browsing does not need a sign-in. |
 | Steam store and Steam Community | Game details, achievement lists and the pictures of your DLC | The Steam ID of the game or DLC, plus your Steam ID and key if you added a Steam Web API key |
 | Game details and art: SteamGridDB, IGDB, LaunchBox, HowLongToBeat, ProtonDB and the others in **Settings → Metadata** | Filling in covers and details | A game's name or store ID, and your key where the service needs one. Without a SteamGridDB key, art searches go through Bottles' proxy at `steamgrid.usebottles.com` |
 | DuckDuckGo, Bing or Google | Only when you search for art in the art picker | Your search text |

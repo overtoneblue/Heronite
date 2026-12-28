@@ -130,6 +130,24 @@ fn deprecated_ge_regex() -> &'static Regex {
 /// `WINEDEBUG` of a Proton game whose settings do not turn `verboseLogs` on.
 pub const QUIET_WINEDEBUG: &str = "-all,err+module";
 
+/// These settings also apply when a store supplies the game's Proton and prefix.
+pub(crate) fn wine_display_and_input(ret: &mut Env, s: &GameSettings, probe: &dyn Probe) {
+    let proton = s.wine_version.kind == "proton";
+    if proton && s.prefer_sdl {
+        ret.insert("PROTON_PREFER_SDL".into(), "1".into());
+    }
+    if s.show_fps {
+        ret.insert("DXVK_HUD".into(), "fps".into());
+    }
+    if let Some(a) = s.fps_limit.applied(&Tools::detect(s, probe)).filter(|a| a.by(Method::Dxvk)) {
+        for var in DXVK_FRAME_RATE {
+            ret.insert(var.into(), a.limit.to_string());
+        }
+    }
+    let user_dxvk_config = s.env_options.iter().rev().find(|(k, _)| k == crate::gpu::DXVK_CONFIG).map(|(_, v)| v.as_str());
+    ret.extend(crate::gpu::wine_env(&crate::gpu::for_launch(&s.gpu, probe), proton, user_dxvk_config));
+}
+
 /// `setupWineEnvVars`.
 pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, probe: &dyn Probe) -> Env {
     let w = &s.wine_version;
@@ -163,14 +181,6 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
         _ => {}
     }
 
-    if s.show_fps {
-        ret.insert("DXVK_HUD".into(), "fps".into());
-    }
-    if let Some(a) = s.fps_limit.applied(&Tools::detect(s, probe)).filter(|a| a.by(Method::Dxvk)) {
-        for var in DXVK_FRAME_RATE {
-            ret.insert(var.into(), a.limit.to_string());
-        }
-    }
     if s.enable_fsr {
         ret.insert("WINE_FULLSCREEN_FSR".into(), "1".into());
         ret.insert("WINE_FULLSCREEN_FSR_STRENGTH".into(), s.max_sharpness.filter(|n| *n != 0).unwrap_or(2).to_string());
@@ -216,9 +226,6 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
             ret.insert("WINEARCH".into(), "wow64".into());
         }
     }
-    if is_proton && s.prefer_sdl {
-        ret.insert("PROTON_PREFER_SDL".into(), "1".into());
-    }
     if is_proton {
         if s.auto_install_dxvk_nvapi {
             ret.insert("PROTON_ENABLE_NVAPI".into(), "1".into());
@@ -231,8 +238,7 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
         ret.insert("DXVK_ENABLE_NVAPI".into(), "1".into());
         ret.insert("DXVK_NVAPI_ALLOW_OTHER_DRIVERS".into(), "1".into());
     }
-    let user_dxvk_config = s.env_options.iter().rev().find(|(k, _)| k == crate::gpu::DXVK_CONFIG).map(|(_, v)| v.as_str());
-    ret.extend(crate::gpu::wine_env(&crate::gpu::for_launch(&s.gpu, probe), is_proton, user_dxvk_config));
+    wine_display_and_input(&mut ret, s, probe);
     if s.eac_runtime {
         ret.insert("PROTON_EAC_RUNTIME".into(), join(runtime_dir, "eac_runtime"));
     }

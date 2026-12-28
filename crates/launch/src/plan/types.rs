@@ -186,6 +186,8 @@ pub struct SteamExtras {
 /// [`crate::prepare`] on the launch thread).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PrepSpec {
+    /// The Ferestre binary inside the game's wrappers. It needs its own Proton and handles Stop.
+    pub ferestre: Option<String>,
     /// The umu runtime is wanted but not installed: download it first.
     pub umu: bool,
     /// MAKO frame generation is used but not installed, or its launcher settings files are missing:

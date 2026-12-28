@@ -253,11 +253,18 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let gpu_exe = plan
         .gpu_preference
         .and_then(|p| set_gpu_preference(shared, &*services.gpu_registry, log, gpu_target.as_deref().unwrap_or(&command.program), p));
-    log.info(&format!("Launching {}: {}\n", req.title, log_writer::command_line_for_log(&command)));
-    log.info("Game Output:");
+    let ferestre = plan.prep.ferestre.is_some();
+    if !ferestre {
+        log.info(&format!("Launching {}: {}\n", req.title, log_writer::command_line_for_log(&command)));
+        log.info("Game Output:");
+    }
     let mark = (cfg!(target_os = "linux") && !plan.sandboxed).then(|| reopened::session_mark(control.since_ticks));
     command.env.extend(mark.clone().map(|mark| (reopened::SESSION_VAR.to_string(), mark)));
-    let mut handle = match shared.spawner.spawn_logged(&command, Some(log.clone())) {
+    #[cfg(target_os = "linux")]
+    if let Some(bin) = &plan.prep.ferestre {
+        command = crate::xbox::pc::launch_command(&shared.paths, bin, &command);
+    }
+    let mut handle = match shared.spawner.spawn_logged(&command, (!ferestre).then(|| log.clone())) {
         Ok(h) => match plan.sandboxed {
             true => Box::new(Sandboxed::new(h, shared.procs.clone())),
             false => h,
@@ -299,13 +306,13 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let mut companions = Companions::new(&plan.companions, Instant::now(), plan.sandboxed.then(|| handle.pid()));
     let prefix = plan.prep.wine.as_ref().map(|s| s.wine_prefix.clone());
 
-    let mut terminated_at: Option<Instant> = None;
+    let mut stopping = rules.stopping(shared.cfg.kill_grace);
     let mut exit: Option<ExitInfo> = None;
     let mut aborted = false;
     let mut left_looked = Instant::now();
     let mut chosen = Chosen::new(&req.app_name, &rules);
     loop {
-        if terminated_at.is_none() && chosen.as_mut().is_some_and(|c| c.poll(shared, control, log)) {
+        if !stopping.started() && chosen.as_mut().is_some_and(|c| c.poll(shared, control, log)) {
             // Whatever the launcher does.
             log.info("The program chosen in the game's settings is gone");
             break;
@@ -320,8 +327,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
                 break;
             }
             Ok(None) => {
-                let left =
-                    handle.leader_exit().filter(|_| terminated_at.is_none() && left_looked.elapsed() >= shared.cfg.handoff.left_look);
+                let left = handle.leader_exit().filter(|_| !stopping.started() && left_looked.elapsed() >= shared.cfg.handoff.left_look);
                 if let Some(info) = left {
                     left_looked = Instant::now();
                     if reopened::only_bystanders_left(&*shared.procs, handle.pid()) {
@@ -343,24 +349,28 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         if control.kill.load(Ordering::SeqCst) {
             // The program the user chose may be outside what the launch started.
             let apart = control.known_pids();
-            match terminated_at {
-                None => {
+            match stopping.signal(&*shared.procs) {
+                Some(Sig::Term) => {
                     handle.terminate();
                     apart.iter().for_each(|pid| shared.procs.signal(*pid, Sig::Term));
-                    terminated_at = Some(Instant::now());
                 }
-                Some(t) if t.elapsed() > shared.cfg.kill_grace => {
-                    handle.kill();
+                Some(Sig::Kill) => {
+                    // A descendant in a separate group may be the Xbox service used by other games.
+                    if ferestre {
+                        shared.procs.signal_group(handle.pid(), Sig::Kill);
+                    } else {
+                        handle.kill();
+                    }
                     apart.iter().filter(|pid| shared.procs.is_alive(**pid)).for_each(|pid| shared.procs.signal(*pid, Sig::Kill));
                     // Give the kernel a moment, then stop waiting for stragglers.
-                    if t.elapsed() > shared.cfg.kill_grace + Duration::from_secs(2) {
+                    if stopping.expired() {
                         break;
                     }
                 }
-                _ => {}
+                None => {}
             }
         }
-        if terminated_at.is_none() {
+        if !stopping.started() {
             control.follow_mangohud_config();
             companions.start_due(shared, &*services.probe, log, &status);
             // The game is over but what started it waits for these programs.
@@ -371,7 +381,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             }
         }
         // Sleeps until the next poll unless a stop arrives first.
-        let kill_pending = terminated_at.is_none();
+        let kill_pending = !stopping.started();
         let wait = companions.next_due(Instant::now()).map_or(shared.cfg.poll_interval, |d| d.min(shared.cfg.poll_interval));
         control.wake.wait_while(wait, || !control.abort.load(Ordering::SeqCst) && !(kill_pending && control.kill.load(Ordering::SeqCst)));
     }

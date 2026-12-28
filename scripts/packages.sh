@@ -67,6 +67,7 @@ Requires:       vulkan-loader
 Requires:       libwayland-client
 Requires:       fontconfig
 Recommends:     webkit2gtk4.1
+Recommends:     zstd
 Recommends:     mesa-vulkan-drivers
 Recommends:     xdg-utils
 Recommends:     polkit

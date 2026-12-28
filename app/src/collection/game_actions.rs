@@ -4,7 +4,7 @@ use heronite_data::CollectionGame;
 use heronite_package::ui_parts::UiPart;
 
 use super::epic::EpicAction;
-use super::install_options::WayKind;
+use super::install_options::{InstallAction, WayKind};
 use super::CollectionView;
 use crate::icons::Icon;
 use heronite_i18n::tr;
@@ -116,6 +116,10 @@ impl CollectionView {
     /// [`Self::every_game_action`] but the parts hidden now.
     pub(super) fn game_actions(&mut self, game: &CollectionGame, cx: &mut Context<Self>) -> Vec<GameActionItem> {
         let mut v = self.every_game_action(game, cx);
+        // Uninstall is already the primary action for an abandoned Xbox download.
+        if game.xbox_transfer() == Some("cleanup") {
+            v.retain(|i| i.action != GameAction::LocalUninstall);
+        }
         if crate::ui::hidden_parts::any() {
             let playing = self.playing.contains_key(&game.app_name);
             v.retain(|i| self.action_part(game, playing, &i.action).is_none_or(|p| !crate::ui::hidden_parts::hidden(p)));
@@ -146,7 +150,14 @@ impl CollectionView {
         } else if game.installed {
             (tr!("Play"), Icon::PlayArrow, "launch run start jogar iniciar executar")
         } else {
-            (tr!("Install"), Icon::Download, "download get setup instalar baixar")
+            let action = InstallAction::of(game);
+            let (label, ic) = action.button();
+            let kw = match action {
+                InstallAction::Cleanup => "remove delete desinstalar remover",
+                InstallAction::Offline => "drive reconnect disco reconectar",
+                _ => "download get setup instalar baixar",
+            };
+            (label, ic, kw)
         };
         v.push(item(A::Primary, "primary", label, ic, kw).palette_only());
         // The focused Epic game's other ways to start (read with its facts).
@@ -365,7 +376,7 @@ impl CollectionView {
                 "troubleshoot launch crash fix error not starting closes problem diagnose falha erro nao abre fecha problema corrigir diagnostico solucionar",
             ));
         }
-        v.extend(self.extras_actions(game));
+        v.extend(self.extras_actions(game, cx));
         v.extend(self.steam_copy_actions(game));
         v.extend(self.copies_actions(game));
         v.extend(self.epic_actions(game, cx));
@@ -427,6 +438,7 @@ impl CollectionView {
         match action {
             A::Primary if playing => None,
             A::Primary if game.installed => Some(UiPart::Play),
+            A::Primary if game.xbox_transfer() == Some("cleanup") => Some(UiPart::Uninstall),
             A::Primary => Some(UiPart::Install),
             A::PlayWith(_) | A::PlayOwn | A::SteamPlay => Some(UiPart::Play),
             A::User(id) => self.actions_of(&game.key).iter().any(|a| a.id == *id && a.plays()).then_some(UiPart::Play),

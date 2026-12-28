@@ -29,6 +29,54 @@ pub(super) fn session_mark(since: u64) -> String {
     format!("{}-{since}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+/// The same stop sequence for a fresh process and one picked up after Heronite restarted.
+pub(super) struct Stopping<'a> {
+    store: Option<(&'a str, &'a str)>,
+    grace: Duration,
+    start: Option<Instant>,
+    next: Duration,
+    sent: bool,
+}
+
+impl Stopping<'_> {
+    pub(super) fn started(&self) -> bool {
+        self.start.is_some()
+    }
+
+    pub(super) fn expired(&self) -> bool {
+        self.start.is_some_and(|t| t.elapsed() > self.grace + Duration::from_secs(2))
+    }
+
+    /// A wrapper may still be starting. Once found, let Ferestre save, then ask it to end the prefix.
+    pub(super) fn signal(&mut self, procs: &dyn Procs) -> Option<Sig> {
+        let first = !self.started();
+        let start = self.start.get_or_insert_with(Instant::now);
+        if !first && start.elapsed() >= self.grace {
+            #[cfg(target_os = "linux")]
+            if let Some((bin, mark)) = self.store.take() {
+                crate::xbox::pc::request_stop(procs, bin, SESSION_VAR, mark, Sig::Kill);
+            }
+            return Some(Sig::Kill);
+        }
+        let Some((bin, mark)) = self.store else { return first.then_some(Sig::Term) };
+        #[cfg(target_os = "linux")]
+        if start.elapsed() >= self.next {
+            if !crate::xbox::pc::request_stop(procs, bin, SESSION_VAR, mark, Sig::Term) {
+                self.next = start.elapsed() + Duration::from_millis(500);
+            } else if self.sent {
+                self.next = Duration::MAX;
+            } else {
+                *start = Instant::now();
+                self.sent = true;
+                self.next = Duration::from_secs(20);
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (procs, bin, mark, self.sent, self.next);
+        None
+    }
+}
+
 /// How the game's processes are told from the others.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -52,6 +100,9 @@ pub(super) struct Rules {
     /// The launch's [`SESSION_VAR`].
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
+    /// Ferestre closes the game's windows and saves the session on the first signal only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) ferestre: Option<String>,
     /// File names (lowercase) of the programs Heronite runs alongside the game.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     companions: Vec<String>,
@@ -61,6 +112,9 @@ pub(super) struct Rules {
 
 impl Rules {
     pub(super) fn new(plan: &ProcessPlan, session: Option<String>, since: u64) -> Self {
+        if let Some(bin) = &plan.prep.ferestre {
+            return Self { ferestre: Some(bin.clone()), session, since, ..Default::default() };
+        }
         let companions = plan.companions.iter().filter_map(|c| c.file_name()).collect();
         if plan.tracking.by == TrackBy::Started {
             return Self { only_started: true, ..Default::default() };
@@ -83,6 +137,17 @@ impl Rules {
             companions,
             since,
             ..Default::default()
+        }
+    }
+
+    pub(super) fn stopping(&self, grace: Duration) -> Stopping<'_> {
+        let store = self.ferestre.as_deref().zip(self.session.as_deref());
+        Stopping {
+            store,
+            grace: if store.is_some() { Duration::from_secs(25) } else { grace },
+            start: None,
+            next: Duration::ZERO,
+            sent: false,
         }
     }
 
@@ -315,7 +380,7 @@ pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: 
     let mut waiting_since = started;
     let mut seen = seen || !known.is_empty();
     let mut running = Running { trail: Trail::of(known.iter().copied().chain(first)), list: known, last_look: None };
-    let mut terminated_at: Option<Instant> = None;
+    let mut stopping = rules.stopping(shared.cfg.kill_grace);
     loop {
         if control.abort.load(Ordering::SeqCst) {
             return Followed::Aborted;
@@ -325,14 +390,7 @@ pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: 
         let pids = running.pids();
         let changed = control.set_found_pids(&pids);
         if control.kill.load(Ordering::SeqCst) {
-            let sig = match terminated_at {
-                None => {
-                    terminated_at = Some(Instant::now());
-                    Some(Sig::Term)
-                }
-                Some(t) if t.elapsed() > shared.cfg.kill_grace => Some(Sig::Kill),
-                _ => None,
-            };
+            let sig = stopping.signal(procs);
             if let Some(sig) = sig {
                 pids.iter().for_each(|pid| procs.signal(*pid, sig));
                 if let Some(group) = group {
@@ -365,9 +423,63 @@ pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: 
         if changed {
             super::adopt::refresh(shared, control, &control.ledger.lock().unwrap());
         }
-        let kill_pending = terminated_at.is_none();
+        let kill_pending = !stopping.started();
         control.wake.wait_while(shared.cfg.poll_interval, || {
             !control.abort.load(Ordering::SeqCst) && !(kill_pending && control.kill.load(Ordering::SeqCst))
         });
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn ferestre_has_time_to_save_inside_gamescope_even_after_a_restart() {
+    use crate::procs::FakeProcs;
+
+    let procs = FakeProcs::new();
+    let bin = "/tools/ferestre-0.1.37/usr/bin/ferestre";
+    let mut plan = ProcessPlan::default();
+    plan.command.program = "gamescope".into();
+    plan.prep.ferestre = Some(bin.into());
+    let rules = Rules::new(&plan, Some("ours".into()), 0);
+    let restored: Rules = serde_json::from_str(&serde_json::to_string(&rules).unwrap()).unwrap();
+    let grace = Duration::from_secs(5);
+    let mut stopping = restored.stopping(grace);
+    for (pid, path, mark) in
+        [(1_000, "/bin/gamescope", "ours"), (1_001, bin, "theirs"), (1_002, "/bin/wine", "ours"), (1_004, "/bin/xodus-service", "ours")]
+    {
+        procs.start(pid, path, None);
+        procs.set_program_path(pid, path);
+        procs.set_env_var(pid, SESSION_VAR, mark);
+    }
+    assert_eq!(stopping.signal(&procs), None);
+    assert!(procs.signals().is_empty());
+    procs.start(1_003, "ferestre", Some(1_000));
+    procs.set_program_path(1_003, bin);
+    procs.set_env_var(1_003, SESSION_VAR, "ours");
+    // Even if the process poll runs more often, looking for a wrapper's child is rate limited.
+    assert!(stopping.next >= Duration::from_millis(500));
+    stopping.start = Some(Instant::now());
+    assert_eq!(stopping.signal(&procs), None);
+    assert!(procs.signals().is_empty());
+    stopping.start = Some(Instant::now() - Duration::from_secs(1));
+    assert_eq!(stopping.signal(&procs), None);
+    stopping.start = Some(Instant::now() - Duration::from_secs(19));
+    assert_eq!(stopping.signal(&procs), None);
+    assert_eq!(procs.signals(), [(1_003, Sig::Term)]);
+    stopping.start = Some(Instant::now() - Duration::from_secs(20));
+    assert_eq!(stopping.signal(&procs), None);
+    stopping.start = Some(Instant::now() - Duration::from_secs(24));
+    assert_eq!(stopping.signal(&procs), None);
+    assert_eq!(procs.signals(), [(1_003, Sig::Term), (1_003, Sig::Term)]);
+    stopping.start = Some(Instant::now() - Duration::from_secs(26));
+    assert_eq!(stopping.signal(&procs), Some(Sig::Kill));
+    assert_eq!(procs.signals(), [(1_003, Sig::Term), (1_003, Sig::Term), (1_003, Sig::Kill)]);
+    assert!(!stopping.expired());
+
+    let normal = Rules::default();
+    let mut stopping = normal.stopping(grace);
+    assert_eq!(stopping.signal(&procs), Some(Sig::Term));
+    assert_eq!(stopping.signal(&procs), None);
+    stopping.start = Some(Instant::now() - Duration::from_secs(6));
+    assert_eq!(stopping.signal(&procs), Some(Sig::Kill));
 }

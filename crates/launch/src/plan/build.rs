@@ -49,7 +49,9 @@ pub fn build_plan_with_settings(
         // Steam starts these games outside Heronite's process tree.
         effective_settings.sandbox.enabled = false;
     } else if game.runner == "sideload"
-        && meta.is_some_and(|m| matches!(m.launch_kind.as_str(), "emulator" | heronite_data::launchers::LAUNCH_KIND))
+        && meta.is_some_and(|m| {
+            matches!(m.launch_kind.as_str(), "emulator" | heronite_data::launchers::LAUNCH_KIND | heronite_data::xbox::LAUNCH_KIND)
+        })
     {
         // A game default cannot confine an emulator or an external launcher. Explicit requests still fail closed.
         effective_settings.sandbox.enabled = settings.sandbox_override.unwrap_or(false);
@@ -166,8 +168,11 @@ fn build_sideload(
         return launcher_plan(probe, game, m);
     }
 
-    // Microsoft Store and Game Pass games: Windows starts their package.
+    // A packaged game needs its store's launcher, even on Linux.
     if let Some(m) = meta.filter(|m| m.launch_kind == heronite_data::xbox::LAUNCH_KIND) {
+        #[cfg(target_os = "linux")]
+        return crate::xbox::pc::build(ctx, probe, game, m, settings);
+        #[cfg(windows)]
         return crate::xbox::build(probe, game, m);
     }
 

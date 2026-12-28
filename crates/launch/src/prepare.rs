@@ -168,6 +168,16 @@ impl Prep<'_> {
     /// in place.
     pub fn before_prefix(&self, app_name: &str, spec: &PrepSpec) -> Flow {
         self.recover_reshade(app_name);
+        #[cfg(target_os = "linux")]
+        if spec.ferestre.is_some() && crate::xbox::pc::needs_setup(self.paths) {
+            self.notice(Notice::info("Installing Ferestre and Proton...", tr!("Installing the game's requirements...")));
+            if let Err(e) = crate::xbox::pc::ensure_runtime(self.paths, self.net, self.cancel, false) {
+                if e == CANCELLED {
+                    return Flow::Cancelled;
+                }
+                return Flow::Fail(Notice::warn("Could not prepare Ferestre or its Proton runtime", e));
+            }
+        }
         if let Some(saves) = &spec.cloud_saves {
             self.sync_saves(app_name, saves, "--skip-upload", "downloaded");
             if (self.cancel)() {
@@ -419,6 +429,18 @@ pub(crate) mod tests {
 
     fn probe() -> FakeProbe {
         FakeProbe::new("/home/u").with_path("/w/bin/wine").with_path("/w/bin/wineserver")
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn a_missing_ferestre_is_prepared_before_launch_and_reports_a_safe_download_error() {
+        let (fx, probe, net) = (Fx::new(), probe(), FakeNet::offline());
+        let prep = collect(&fx, &probe, &net, None, &|_| {});
+        let spec = PrepSpec { ferestre: Some("/tools/ferestre".into()), ..Default::default() };
+        let Flow::Fail(error) = prep.before_prefix("xbox_pc_test", &spec) else { panic!() };
+        assert_eq!(error.message, tr!("Could not prepare Xbox for Linux. Check your connection and try again."));
+        assert_eq!(net.requests().len(), 1);
+        assert!(fx.spawner.spawned.lock().unwrap().is_empty());
     }
 
     #[test]

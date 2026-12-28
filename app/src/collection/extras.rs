@@ -192,7 +192,7 @@ impl CollectionView {
         }
     }
 
-    pub(super) fn extras_actions(&self, game: &CollectionGame) -> Vec<GameActionItem> {
+    pub(super) fn extras_actions(&self, game: &CollectionGame, cx: &App) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
         let tracking = self.playing.contains_key(&game.app_name);
@@ -236,7 +236,7 @@ impl CollectionView {
                 "remove delete steam desinstalar remover excluir",
             ));
         }
-        if !tracking && super::sideload_uninstall::can_uninstall_local(game) {
+        if !tracking && self.offers_local_uninstall(game, cx) {
             v.push(item(
                 A::LocalUninstall,
                 "local-uninstall",

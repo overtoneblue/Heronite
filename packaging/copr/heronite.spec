@@ -53,6 +53,7 @@ Requires:       libfontconfig.so.1()(64bit)
 Requires:       hicolor-icon-theme
 # The Epic Games login window; without it the app offers the browser login.
 Recommends:     %{name}-epic-login%{?_isa} = %{version}-%{release}
+Recommends:     zstd
 Recommends:     mesa-vulkan-drivers
 Recommends:     xdg-utils
 # Runs games and the extension host in the sandbox; without it the sandbox

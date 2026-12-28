@@ -7,7 +7,7 @@ use crate::json_store;
 use crate::models::{Extra, LocalGameMeta, LocalMetaFile};
 use crate::paths::DataPaths;
 
-/// `launchKind` of the games Windows starts as packages.
+/// `launchKind` for Windows packages and Xbox PC games on Linux.
 pub const LAUNCH_KIND: &str = "xbox";
 
 /// `source` of their Collection entries and the start of their app names
@@ -21,6 +21,33 @@ pub const TITLE_ID_KEY: &str = "xboxTitleId";
 /// In a game's Collection metadata: its product id in the Store
 /// (`9NKX70BBCDRN`), when its files or the Xbox account name it.
 pub const STORE_ID_KEY: &str = "xboxStoreId";
+
+pub fn valid_product_id(id: &str) -> bool {
+    id.len() == 12 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// The PC product id in an app name. Other Xbox entries use a Windows package family.
+pub fn pc_id(app: &str) -> Option<&str> {
+    app.strip_prefix("xbox_pc_").filter(|id| valid_product_id(id))
+}
+
+/// Only the Linux store's own entries can request an install or launch by
+/// product ID. Windows packages and imported metadata may also carry one.
+pub fn product_id(meta: &LocalGameMeta) -> Option<&str> {
+    let id = meta.extra.get(STORE_ID_KEY)?.as_str()?;
+    (meta.runner == "sideload"
+        && meta.source == SOURCE
+        && meta.launch_kind == LAUNCH_KIND
+        && pc_id(&meta.app_name)?.eq_ignore_ascii_case(id)
+        && meta.store_game_id.as_deref()?.strip_prefix("pc_")?.eq_ignore_ascii_case(id))
+    .then_some(id)
+}
+
+/// Package files Ferestre recognizes. A directory by itself can be an
+/// empty mount point left behind after disconnecting a drive.
+pub fn pc_game_files(dir: &std::path::Path) -> bool {
+    [".xodus-streaming.msixvc", "AppxManifest.xml", "appxmanifest.xml"].iter().any(|name| dir.join(name).is_file())
+}
 
 /// In a game's Collection metadata: the minutes Xbox network counted for it
 /// (every device, Heronite's sessions included).

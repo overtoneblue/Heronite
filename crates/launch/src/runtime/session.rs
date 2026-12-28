@@ -255,10 +255,11 @@ fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
     if !verbose {
         log_writer::write_disabled_notice(&log);
     }
-    if log.is_disabled() {
+    let process = req.plan.process();
+    // The header would log the user's environment and wrapper arguments before the helper starts.
+    if log.is_disabled() || process.is_some_and(|p| p.prep.ferestre.is_some()) {
         return log;
     }
-    let process = req.plan.process();
     let native = matches!(req.plan, LaunchPlan::Native(_) | LaunchPlan::Emulator { .. } | LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Software(_))
             // An Epic game on Windows: no Wine.
             || process.is_some_and(|p| p.ask_legendary);

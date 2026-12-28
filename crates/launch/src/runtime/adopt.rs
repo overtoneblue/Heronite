@@ -817,7 +817,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 .and_then(|cmd| shared.spawner.spawn(&cmd, None).ok());
             let held = hold_awake.then(|| super::process::hold_awake(&log, &entry.title)).flatten();
             // The user's program is followed beside what the launch started, not after it.
-            let mut aborted = rules.chosen().is_none() && follow_group(&shared, &control, *pid, *start_ticks, rules.only_started());
+            let mut aborted = rules.chosen().is_none() && follow_group(&shared, &control, *pid, *start_ticks, rules);
             let mut known = alive(&*shared.procs, found);
             if rules.chosen().is_some() {
                 let chosen = rules.chosen_pids(&*shared.procs);
@@ -916,12 +916,12 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     }
 }
 
-fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64, alone: bool) -> bool {
+fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64, rules: &Rules) -> bool {
     let procs = &*shared.procs;
-    let mut terminated_at: Option<Instant> = None;
+    let mut stopping = rules.stopping(shared.cfg.kill_grace);
     let mut left_looked = Instant::now();
     loop {
-        if !group_running(procs, pid, start_ticks) || (alone && procs.start_ticks(pid).is_none()) {
+        if !group_running(procs, pid, start_ticks) || (rules.only_started() && procs.start_ticks(pid).is_none()) {
             return false;
         }
         // Its first process is gone, and the rest of the group is no game.
@@ -936,25 +936,18 @@ fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64, 
         }
         if control.kill.load(Ordering::SeqCst) {
             // The same as a spawned game's handle: the tree, then the group.
-            let sig = match terminated_at {
-                None => {
-                    terminated_at = Some(Instant::now());
-                    Some(Sig::Term)
+            if stopping.expired() {
+                return false;
+            }
+            if let Some(sig) = stopping.signal(procs) {
+                // The Xbox service has its own group and may still serve another game.
+                if rules.ferestre.is_none() {
+                    signal_tree(procs, pid, sig);
                 }
-                Some(t) if t.elapsed() > shared.cfg.kill_grace => {
-                    if t.elapsed() > shared.cfg.kill_grace + Duration::from_secs(2) {
-                        return false;
-                    }
-                    Some(Sig::Kill)
-                }
-                _ => None,
-            };
-            if let Some(sig) = sig {
-                signal_tree(procs, pid, sig);
                 procs.signal_group(pid, sig);
             }
         }
-        let kill_pending = terminated_at.is_none();
+        let kill_pending = !stopping.started();
         if kill_pending {
             control.follow_mangohud_config();
         }
