@@ -34,6 +34,12 @@ fn cover_fit_defaults_to_crop_and_round_trips_with_the_theme() {
 }
 
 #[test]
+fn pulse_uses_small_whole_portrait_covers() {
+    let tiles = presets::pulse().tiles;
+    assert_eq!((tiles.shape, tiles.size, tiles.fit), (TileShape::Portrait, TileSize::Small, CoverFit::Whole));
+}
+
+#[test]
 fn normalized_clamps_and_repairs() {
     let mut t = ConsoleTheme { tabs: (0..9).map(|_| TabSpec::default()).collect(), ..ConsoleTheme::default() };
     t.interface.scale = 400;
