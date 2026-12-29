@@ -162,7 +162,7 @@ pub(super) fn first_cinema() -> ConsoleTheme {
 
 /// A console's home screen: tabs of filters in pills, a row of whole covers
 /// on top (the focused one grows, its name beside it), the game's art and
-/// logo, a wide Play button, its facts and screenshots, and its page below
+/// logo, a wide Play button, and its facts and screenshots on the page below
 /// (about, achievements, details, more like this); Options opens a sheet.
 pub fn pulse() -> ConsoleTheme {
     from_classic(
@@ -185,8 +185,9 @@ pub fn pulse() -> ConsoleTheme {
             t.tiles.fit = CoverFit::Whole;
             t.tiles.corners = Corners::Soft;
             t.interface.tab_bar = TabBar::Top;
-            t.interface.font = ConsoleFont::System;
+            t.interface.font = ConsoleFont::Cabin;
             t.controls.hints = Hints::Auto;
+            t.layouts.spotlight_clean_home = true;
             t.layouts.spotlight_actions = SpotActions::Play;
             t.layouts.spotlight_cards = false;
             t.layouts.grid_panel = GridPanel::Right;

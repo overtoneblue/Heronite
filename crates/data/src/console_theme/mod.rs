@@ -708,6 +708,8 @@ pub struct LayoutOptions {
     pub wheel_items: WheelItems,
     /// Spotlight: playtime, time to beat and journal cards.
     pub spotlight_cards: bool,
+    /// Keep the facts and game page out of sight until leaving the cover row.
+    pub spotlight_clean_home: bool,
     pub spotlight_actions: SpotActions,
     pub spotlight_sections: SpotlightSections,
     pub carousel_reflect: bool,
@@ -728,6 +730,7 @@ impl Default for LayoutOptions {
             jump_letters: false,
             wheel_items: WheelItems::Name,
             spotlight_cards: true,
+            spotlight_clean_home: false,
             spotlight_actions: SpotActions::Full,
             spotlight_sections: SpotlightSections::default(),
             carousel_reflect: false,

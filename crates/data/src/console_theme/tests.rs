@@ -59,6 +59,17 @@ fn pulse_uses_small_whole_portrait_covers() {
 }
 
 #[test]
+fn pulse_keeps_the_game_page_below_the_fold_without_disabling_sections() {
+    let pulse = presets::pulse();
+    let saved = serde_json::to_value(&pulse).unwrap();
+    assert_eq!(saved["layouts"]["spotlightCleanHome"], true);
+    assert!(pulse.layouts.spotlight_sections.media && pulse.layouts.spotlight_sections.achievements);
+    assert_eq!(pulse.interface.font, ConsoleFont::Cabin);
+    let old = ConsoleTheme::from_json(r#"{"format":1,"layouts":{}}"#).unwrap();
+    assert_eq!(serde_json::to_value(old).unwrap()["layouts"]["spotlightCleanHome"], false);
+}
+
+#[test]
 fn normalized_clamps_and_repairs() {
     let mut t = ConsoleTheme { tabs: (0..9).map(|_| TabSpec::default()).collect(), ..ConsoleTheme::default() };
     t.interface.scale = 400;
