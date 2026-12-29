@@ -109,6 +109,9 @@ The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
 
 A few options exist for themes that copy a console's look:
 
+- `layouts.spotlightCleanHome: true`: Pulse's lower logo, Play button and
+  round Options button. Down or a vertical scroll reveals the facts and
+  game page. Other themes keep the preview strip by default;
 - `layouts.carouselStyle: "arc"`: the carousel as a cover flow across the
   screen, the covers turned towards the focused one, each with its
   reflection, and a silver plate for its name; with `tiles.header`, every

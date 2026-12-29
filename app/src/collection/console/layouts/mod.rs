@@ -192,7 +192,10 @@ impl CollectionView {
         let (tab, spec) = self.console_shown_tab();
         match spec.layout {
             Layout::Carousel => true,
-            Layout::Spotlight => self.console.tab_navs.get(tab).is_none_or(|n| n.spotlight.on_row()),
+            // On the clean home a vertical scroll reveals the page. Sideways scrolls still browse the row.
+            Layout::Spotlight => {
+                !look::theme().layouts.spotlight_clean_home && self.console.tab_navs.get(tab).is_none_or(|n| n.spotlight.on_row())
+            }
             Layout::Cinema => self.console.tab_navs.get(tab).is_none_or(|n| n.cinema.on_row()),
             _ => false,
         }

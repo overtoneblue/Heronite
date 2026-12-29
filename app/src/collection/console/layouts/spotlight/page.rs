@@ -147,6 +147,7 @@ pub(super) struct Shape {
     pub related: Vec<SharedString>,
     /// On the console home: the body's height, design px.
     pub pin: f32,
+    pub clean_home: bool,
     pub chips: bool,
     pub head: f32,
     pub geo: Geo,
@@ -221,7 +222,17 @@ impl Shape {
         // name beside its focused icon).
         let logo = row + if logo_h > 0. { 2. } else { NO_LOGO_GAP };
         let mut g = Geo { logo, logo_h, width, left, stacked, ..Geo::default() };
-        g.buttons = g.logo + if logo_h > 0. { logo_h + 16. } else { 0. };
+        if self.clean_home {
+            // Anchor Play, not the logo: the art can arrive after the fallback name.
+            // On a short screen shrink the logo before it reaches the cover row.
+            let gap = 24.;
+            let foot = (self.pin * 0.16).clamp(BOTTOM_LINE, 150.);
+            g.buttons = (self.pin - foot - BUTTON_H).max(logo + gap);
+            g.logo_h = logo_h.min((g.buttons - logo - gap).max(0.));
+            g.logo = g.buttons - gap - g.logo_h;
+        } else {
+            g.buttons = g.logo + if logo_h > 0. { logo_h + 16. } else { 0. };
+        }
         g.facts = g.buttons + BUTTON_H + 18.;
         g.chips = g.facts + FACTS_H + 10.;
         let under_head = if self.head > 0. {
@@ -233,7 +244,8 @@ impl Shape {
         } else {
             g.facts + FACTS_H + HEAD_GAP
         };
-        let top = if self.pin > 0. { under_head.max(self.pin - PEEK_SHOWS) } else { under_head };
+        let peek = if self.clean_home { 0. } else { PEEK_SHOWS };
+        let top = under_head.max(self.pin - peek);
         g.media = top;
         g.side = top;
         self.shots_shown = self.shots.min(shots_room(left));
@@ -500,6 +512,42 @@ mod tests {
         s.fit_about(4000, left_width(1500.));
         s.layout(172., 150., 1500., 192.);
         s
+    }
+
+    #[test]
+    fn clean_home_keeps_the_page_below_the_fold_and_reveals_it_on_down() {
+        for (width, pin) in [(900., 495.), (1422., 724.), (1920., 1004.)] {
+            let mut s = Shape { pin, clean_home: true, ..shape() };
+            s.layout(175., 150., page_width(width), 192.);
+            let g = s.geo;
+            assert!(g.logo >= 175. && g.logo + g.logo_h < g.buttons);
+            assert!(g.buttons > pin * 0.68 && g.buttons + BUTTON_H <= pin - 60.);
+            assert!(g.media >= pin && g.side >= pin);
+            let height = pin + 76.;
+            assert_eq!(s.rise(Zone::Row, Mid::Ach, height, 76.), 0.);
+            let rise = s.rise(Zone::Actions, Mid::Ach, height, 76.);
+            assert!((g.logo + 76. - rise - RISEN_TOP).abs() < 0.01);
+            assert!(g.media + 76. - rise < height);
+            assert!(g.media + TILE_H + 76. - s.rise(Zone::Media, Mid::Ach, height, 76.) <= height - BOTTOM_LINE + 0.01);
+            // The controls must not jump when a logo replaces a text title.
+            s.layout(175., NAME_H, page_width(width), 192.);
+            assert!((g.buttons - s.geo.buttons).abs() < 0.01);
+        }
+        let mut original = Shape { pin: 724., ..shape() };
+        original.layout(175., 150., page_width(1422.), 192.);
+        assert_eq!(original.geo.media, original.pin - PEEK_SHOWS);
+    }
+
+    #[test]
+    fn clean_home_accepts_vertical_scroll_without_changing_play_shortcuts() {
+        use super::super::page_pad;
+        for play_first in [false, true] {
+            assert_eq!(page_pad(Pad::ScrollDown, play_first, true), Pad::Down);
+            assert_eq!(page_pad(Pad::ScrollUp, play_first, true), Pad::Up);
+            assert_eq!(page_pad(Pad::ScrollDown, play_first, false), Pad::ScrollDown);
+            assert_eq!(page_pad(Pad::A, play_first, true), if play_first { Pad::X } else { Pad::A });
+            assert_eq!(page_pad(Pad::X, play_first, true), if play_first { Pad::A } else { Pad::X });
+        }
     }
 
     #[test]

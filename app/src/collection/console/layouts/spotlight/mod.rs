@@ -1,8 +1,8 @@
 //! Spotlight: a console's home whose game page goes on below it. Along the
 //! top, the tab's games as a row of square icons ([`row`]), the focused one
 //! larger with its name beside it; below, the game's logo, Play / Options / ♥,
-//! its facts (playtime, last played, platform, release) and genres, and a
-//! strip of its store screenshots peeking at the bottom.
+//! and a preview of the game page. On a clean home, the logo and buttons sit
+//! lower over the art; the facts and the page appear only on the way down.
 //!
 //! Going down from the row, the whole screen rises (the row and the tabs
 //! fade, the art darkens) into the page ([`page`]): the store's screenshots,
@@ -382,9 +382,9 @@ impl CollectionView {
         if host == Host::Game && !theme.layouts.showcase_glass {
             s.head = cinema::page_head_h(logo_h, parts::BUTTON_H);
         }
-        // The home's peek sits at the bottom of its body.
         if host != Host::Game {
             s.pin = body_h;
+            s.clean_home = theme.layouts.spotlight_clean_home;
         }
         s.layout(top, logo_h, width, page::COVER_W * self.cover_aspect);
         // The game page ends clear of the hint bar under it.
@@ -476,14 +476,14 @@ impl CollectionView {
     }
 
     /// The buttons of the actions row for `g`.
-    fn spotlight_actions(&self, g: &CollectionGame, focused: Option<usize>) -> Div {
+    fn spotlight_actions(&self, g: &CollectionGame, focused: Option<usize>, clean: bool) -> Div {
         let (label, play_icon) = self.primary_state(g);
         let buttons = actions(self.primary_hidden(&g.key)).iter().enumerate().map(|(i, act)| {
             let on = focused == Some(i);
             let id = ("spot-act", i);
             let el = match act {
                 SpotAct::Play => button(id, on, play_icon, Some(label.into()), None, true),
-                SpotAct::Options => button(id, on, Icon::MoreHoriz, Some(tr!("Options").into()), None, false),
+                SpotAct::Options => button(id, on, Icon::MoreHoriz, (!clean).then(|| tr!("Options").into()), None, false),
                 SpotAct::Status => {
                     let name = self.console_status(g).map_or_else(|| tr!("Status").to_string(), |(name, _)| name);
                     button(id, on, Icon::Flag, Some(name.into()), None, false)
@@ -492,6 +492,8 @@ impl CollectionView {
                 SpotAct::Favourite => button(id, on, Icon::FavoriteBorder, None, None, false),
             };
             div()
+                .id(("spot-action", i))
+                .when(clean && *act == SpotAct::Options, |d| d.role(Role::Button).aria_label(tr!("Options")))
                 .flex_none()
                 .on_mouse_down(MouseButton::Left, self.cover_click(move |this| this.spotlight_focus(Spot::Action(i))))
                 .child(el)
@@ -726,6 +728,7 @@ impl CollectionView {
             related: nav.related,
             glass: game_page && look::theme().layouts.showcase_glass,
             rules: game_page && !look::theme().layouts.showcase_glass,
+            details: if shape.clean_home { lift } else { 1. },
             rest_hold: REST_HOLD.saturating_sub(nav.since.map_or(u128::MAX, |t| t.elapsed().as_millis()).min(u128::from(REST_HOLD)) as u64),
         };
         let viewer = nav.viewer;
@@ -747,7 +750,7 @@ impl CollectionView {
                 page = page.children(self.spotlight_head(g, &shape, &focus, strips[0], window));
                 if lift > 0.01 || game_page {
                     page = page.children(self.spotlight_below(g, &shape, &focus, strips, None, window, cx));
-                } else {
+                } else if !shape.clean_home {
                     let first = shape.first_left().filter(|z| *z != Zone::Media);
                     let peek =
                         div().absolute().inset_0().children(self.spotlight_below(g, &shape, &focus, strips, Some(first), window, cx));
@@ -776,7 +779,8 @@ impl CollectionView {
                 linear_color_stop(kit::dim(0.), 1.),
             ))
         });
-        let veil = (!game_page && (shape.first_left().is_some() || shape.has_side()) && lift < 0.99).then(|| {
+        let peek = !game_page && !shape.clean_home && (shape.first_left().is_some() || shape.has_side());
+        let veil = (peek && lift < 0.99).then(|| {
             let top = shape.geo.media + page::TILE_H * 0.3 - rise;
             let end = view_h - bar;
             // No art (a plain background): the peek fades into the background's colour.
@@ -870,17 +874,21 @@ impl CollectionView {
         let text = look::theme().hero.title != HeroTitle::Logo || f.glass;
         let has_logo = logo.is_some();
         let name = match logo {
-            Some(src) => logo_element(src, size.logo.0, size.logo.1, window),
+            Some(src) => logo_element(src, size.logo.0, geo.logo_h, window),
             None if text => kit::title(g.title.clone(), fitted_title(size.title, g.title.chars().count())).line_clamp(2).into_any_element(),
+            None if shape.clean_home => {
+                kit::title(g.title.clone(), fitted_title(34., g.title.chars().count())).line_clamp(2).into_any_element()
+            }
             None => kit::title(g.title.clone(), page::NAME_SIZE).line_clamp(1).into_any_element(),
         };
         let key = &g.key;
-        // A logo sits on the box's foot; the small name in its middle.
-        let small_name = !has_logo && !text;
+        // The home has a wider safe margin; slide back to the page's edge as it rises.
+        let side = SIDE + (cinema::side(super::body_width(window)) - SIDE) * (1. - f.details);
+        let small_name = !has_logo && !text && !shape.clean_home;
         let logo = div()
             .absolute()
             .top(u(geo.logo))
-            .left(u(SIDE))
+            .left(u(side))
             .w(u(760.))
             .h(u(geo.logo_h))
             .flex()
@@ -898,12 +906,13 @@ impl CollectionView {
             .relative()
             .flex()
             .flex_col()
-            .child(self.spotlight_actions(g, actions))
-            .child(div().mt(u(18.)).child(self.spotlight_facts(g)))
+            .child(self.spotlight_actions(g, actions, shape.clean_home))
+            .when(f.details > 0.01, |d| d.child(div().mt(u(18.)).opacity(f.details).child(self.spotlight_facts(g))))
             .when(shape.chips, |d| d.child(div().mt(u(10.)).child(parts::genre_chips(g))));
-        let rest = placed(geo.buttons, reveal(SharedString::from(format!("spot-rest-{key}")), rest, f.rest_hold, REST_FADE, None));
-        let mut out = vec![logo.into_any_element(), rest];
-        if shape.media > 0 {
+        let rest = reveal(SharedString::from(format!("spot-rest-{key}")), rest, f.rest_hold, REST_FADE, None);
+        let rest = div().absolute().top(u(geo.buttons)).left(u(side)).child(rest);
+        let mut out = vec![logo.into_any_element(), rest.into_any_element()];
+        if shape.media > 0 && f.details > 0.01 {
             out.push(self.spotlight_media(shape, f, strip_x, window));
         }
         out
@@ -915,7 +924,7 @@ impl CollectionView {
         let logo_h = page::logo_h(look::theme().hero.size);
         let block = self.cinema_block(g, &format!("cinema-page-{key}"), LOGO_SLIDE, geo.width.min(760.), logo_h, window);
         let actions = (f.zone == Zone::Actions).then_some(f.action);
-        let buttons = div().relative().flex().child(self.spotlight_actions(g, actions));
+        let buttons = div().relative().flex().child(self.spotlight_actions(g, actions, false));
         let buttons = reveal(SharedString::from(format!("cinema-page-buttons-{key}")), buttons, f.rest_hold, REST_FADE, None);
         // A soft shade of its own behind it, as on the home.
         let shade_h = geo.logo_h + 150.;
@@ -1514,7 +1523,8 @@ impl CollectionView {
         let hide_play = game.as_ref().is_some_and(|k| self.primary_hidden(k));
         let nav = &self.spot_nav(host);
         // On the row A and X do what the theme's `nav.aButton` says.
-        let pad = if game_page || nav.zone != Zone::Row || game.is_none() { pad } else { row_pad(pad, play_first()) };
+        let swap = !game_page && nav.zone == Zone::Row && game.is_some() && play_first();
+        let pad = page_pad(pad, swap, nav.shape.clean_home);
         if pad == Pad::Y && (nav.zone == Zone::Shots || (nav.zone == Zone::Media && nav.shape.media_shots)) {
             let i = if nav.zone == Zone::Shots { nav.shot } else { nav.media };
             self.console.captures.open(i);
@@ -1750,6 +1760,8 @@ struct Focus {
     /// The game page: sections on frosted glass.
     glass: bool,
     rules: bool,
+    /// Reveal of the facts and game page, from 0 on a clean home to 1 on the page.
+    details: f32,
     /// The pause left before the parts under the logo fade in, ms.
     rest_hold: u64,
 }
@@ -1769,10 +1781,13 @@ fn play_first() -> bool {
     look::theme().nav.a_button == AButton::Play
 }
 
-fn row_pad(pad: Pad, play_first: bool) -> Pad {
-    match (pad, play_first) {
-        (Pad::A, true) => Pad::X,
-        (Pad::X, true) => Pad::A,
+/// The page's presses after viewers and sheets have handled their own scrolling.
+fn page_pad(pad: Pad, swap: bool, clean_home: bool) -> Pad {
+    match pad {
+        Pad::A if swap => Pad::X,
+        Pad::X if swap => Pad::A,
+        Pad::ScrollDown if clean_home => Pad::Down,
+        Pad::ScrollUp if clean_home => Pad::Up,
         _ => pad,
     }
 }

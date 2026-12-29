@@ -231,7 +231,10 @@ fn spotlight(p: &mut Pic, layer: Div) -> Div {
     // foot where the console puts it.
     let logo = p.t.hero.title == HeroTitle::Logo;
     let name = p.game_name(0, if logo { 25. } else { 22. }, 330.).when(logo, |d| d.font_weight(W_BOLD));
-    let title = p.at(SIDE, below + 34., div().h(p.u(40.)).flex().items_end().child(name));
+    let clean = p.t.layouts.spotlight_clean_home;
+    let side = if clean { (p.width() * 0.07).clamp(SIDE, 67.5) } else { SIDE };
+    let buttons_y = if clean { (p.bottom() - 40. - 18. * p.s).max(below + 54.) } else { below + 80. };
+    let title = p.at(side, buttons_y - if clean { 51. } else { 46. }, div().h(p.u(40.)).flex().items_end().child(name));
 
     // Play, Options (Status with every action) and the heart, as pills.
     let pill = |p: &Pic, w: Option<f32>, ic: Icon, text: Option<SharedString>| {
@@ -258,11 +261,19 @@ fn spotlight(p: &mut Pic, layer: Div) -> Div {
         .items_center()
         .gap(p.u(5.5))
         .child(pill(p, Some(86.), Icon::PlayArrow, Some(tr!("Play").into())))
-        .child(pill(p, Some(60.), Icon::MoreHoriz, Some(tr!("Options").into())));
+        .child(if clean { pill(p, None, Icon::MoreHoriz, None) } else { pill(p, Some(60.), Icon::MoreHoriz, Some(tr!("Options").into())) });
     if p.t.layouts.spotlight_actions == SpotActions::Full {
         buttons = buttons.child(pill(p, Some(58.), Icon::Flag, Some(tr!("Status").into())));
     }
     buttons = buttons.child(pill(p, None, Icon::FavoriteBorder, None));
+    if clean {
+        return layer
+            .child(p.scrim_left(0.55))
+            .child(p.scrim_bottom(0.5))
+            .child(p.at(SIDE, top, icons))
+            .child(title)
+            .child(p.at(side, buttons_y, buttons));
+    }
 
     // The facts: a small caption over each value, thin rules between.
     let mut facts = div().flex().items_center().gap(p.u(6.));
