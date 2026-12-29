@@ -160,8 +160,8 @@ pub(super) fn first_cinema() -> ConsoleTheme {
     })
 }
 
-/// A console's home screen: tabs of filters in pills, a row of square icons
-/// on top (the focused one grows, its name under it), the game's art and
+/// A console's home screen: tabs of filters in pills, a row of whole covers
+/// on top (the focused one grows, its name beside it), the game's art and
 /// logo, a wide Play button, its facts and screenshots, and its page below
 /// (about, achievements, details, more like this); Options opens a sheet.
 pub fn pulse() -> ConsoleTheme {
@@ -180,7 +180,9 @@ pub fn pulse() -> ConsoleTheme {
             t.hero.facts = false;
             t.hero.overview = false;
             t.hero.size = Size3::Large;
-            t.tiles.shape = TileShape::Square;
+            t.tiles.shape = TileShape::Portrait;
+            t.tiles.size = TileSize::Small;
+            t.tiles.fit = CoverFit::Whole;
             t.tiles.corners = Corners::Soft;
             t.interface.tab_bar = TabBar::Top;
             t.interface.font = ConsoleFont::System;
