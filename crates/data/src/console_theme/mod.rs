@@ -197,6 +197,8 @@ str_enum! {
         /// Their names alone, larger, without the LB / RB buttons.
         Names = "names",
         Heading = "heading",
+        /// Centred names with LB / RB and a line under the current tab.
+        Underline = "underline",
     } default Top
 }
 str_enum! {
@@ -873,6 +875,11 @@ impl ConsoleTheme {
         self.tabs.iter().any(|t| t.layout == layout)
     }
 
+    /// Underlined tabs already show both bumpers beside the names on every layout.
+    pub fn show_tab_hint(&self) -> bool {
+        self.tabs.len() > 1 && self.interface.tab_bar != TabBar::Underline
+    }
+
     /// Reads a theme from JSON (an export, a saved theme): refused when its
     /// `format` is newer than this app's; a value of the wrong type reads as
     /// that field's default; normalized.
@@ -1035,7 +1042,8 @@ fn upgrade_pulse(p: &mut ConsolePrefs) {
     }
     let now = presets::pulse();
     theme.tabs = now.tabs;
-    theme.interface.tab_bar = now.interface.tab_bar;
+    // Migrating the old filter tabs keeps their original pill style.
+    theme.interface.tab_bar = TabBar::Top;
     theme.layouts.spotlight_cards = now.layouts.spotlight_cards;
     theme.game_page = now.game_page;
     if theme.description == "A console home: icons on top, the game's art and logo, a wide Play button and cards." {

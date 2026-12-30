@@ -721,13 +721,13 @@ impl CollectionView {
         self.open_console_overlay(&osk, sub, cx);
     }
 
-    /// LB / RB (when there are tabs) and Menu.
+    /// Menu and the tab shortcut when the bar calls for it.
     pub(super) fn console_tab_hints(&self) -> Vec<Hint> {
         let theme = look::theme();
         let mut h = Vec::new();
         if self.console.worlds.open() {
             h.push(hint(Btn::Bumpers, tr!("Tabs")));
-        } else if theme.tabs.len() > 1 {
+        } else if theme.show_tab_hint() {
             let next = &theme.tabs[(self.console.tab + 1) % theme.tabs.len()];
             h.push(hint(Btn::Bumpers, if theme.tabs.len() == 2 { tab_label(next).to_string() } else { tr!("Tabs").to_string() }));
         }
@@ -867,6 +867,33 @@ impl CollectionView {
         let label = theme.interface.label.trim().to_string();
         let tab = self.console.tab.min(names.len().saturating_sub(1));
         let tab_bar = theme.interface.tab_bar;
+        let bar = div().relative().flex().flex_none().items_center().gap(u(36.)).h(u(76.)).px(u(46.)).when_some(right, |d, r| d.pr(u(r)));
+        let status = div().flex().flex_none().items_center().gap(u(22.)).children(self.console_status_icons());
+        if tab_bar == TabBar::Underline && names.len() > 1 {
+            let shown = 1. - self.spotlight_lift().unwrap_or(0.).clamp(0., 1.);
+            let clock = kit::clock().text_size(u(18.)).whitespace_nowrap().opacity(shown);
+            // Equal wings keep the tabs centred across layouts. A busy clock side can borrow space from the left.
+            let clock_w = match (theme.interface.clock, theme.interface.date) {
+                (Clock::Off, _) => 0.,
+                (Clock::On, true) => 238.,
+                (Clock::On, false) => 124.,
+            };
+            let end = self.console_status_width() + clock_w;
+            let width = width - 46. - right.unwrap_or(46.) - 2. * 36.;
+            // Progress takes the wordmark's place rather than floating over the Library filters.
+            let activity = self.activity_pill(false);
+            let reserve = if activity.is_some() { 140. } else { 0. };
+            let available = (width - end - reserve).max(0.);
+            let room = (width - 2. * end.max(reserve)).max(available.min(320.));
+            let start = div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .when(activity.is_none() && !label.is_empty(), |d| d.child(kit::wordmark(&label).truncate()))
+                .children(activity);
+            let tabs = div().min_w_0().opacity(shown).when(shown > 0.05, |d| d.child(kit::tabs_within(&names, tab, room)));
+            return bar.child(start).child(tabs).child(div().flex().flex_1().min_w(u(end)).justify_end().child(status.child(clock)));
+        }
         let space = self.show_audio_output_button().then(|| {
             let clock = look::clock_text(chrono::Local::now()).map_or(0., |t| kit::text_w(t.chars().count(), 23.));
             let end = right.unwrap_or(46.) + self.console_status_width() + 22. + clock;
@@ -879,16 +906,7 @@ impl CollectionView {
         // scales, centre it in the space left by the clock and system controls.
         let compact = space.is_some_and(|(_, center)| center < if filters.is_some() { 500. } else { 300. }) && self.tabs_centred();
         let middle = |d: Div| if compact { d.relative().flex_1().min_w_0() } else { d };
-        div()
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(u(36.))
-            .h(u(76.))
-            .px(u(46.))
-            .when_some(right, |d, r| d.pr(u(r)))
-            .when(!label.is_empty(), |d| d.child(kit::wordmark(&label)))
+        bar.when(!label.is_empty(), |d| d.child(kit::wordmark(&label)))
             .when(names.len() > 1 && tab_bar == TabBar::Top, |d| d.child(middle(self.layout_tabs(&names, tab, room))))
             .when(names.len() > 1 && tab_bar == TabBar::Names, |d| d.child(kit::tab_names(&names, tab, room)))
             .when_some(theme.tabs.get(tab).filter(|_| tab_bar == TabBar::Heading), |d, t| d.child(kit::tab_heading(&tab_label(t))))
@@ -899,7 +917,7 @@ impl CollectionView {
             })
             .when(!compact, |d| d.child(div().flex_1()))
             .children(self.activity_in_bar())
-            .child(div().flex().flex_none().items_center().gap(u(22.)).children(self.console_status_icons()).child(self.layout_clock()))
+            .child(status.child(self.layout_clock()))
     }
 
     /// The tabs along the bottom (`tab_bar: bottom`), when there are several.

@@ -969,7 +969,9 @@ pub fn tabs_within(items: &[SharedString], active: usize, room: f32) -> Div {
             let tab = div().flex().flex_col().items_center().gap(u(4.)).on_pads(tab_route(active, i));
             motion::spring(id, tab, motion::SOFT, on, move |d, k| {
                 let k = k.clamp(0., 1.);
-                d.child(tab_label_at(label, 17., k, on))
+                let name = tab_label_at(label, 17., k, on);
+                // Even a single long name must leave the bumper buttons visible.
+                d.child(name.when(last == first + 1, |d| d.max_w(u((room - 110.).max(40.))).truncate()))
                     .child(div().h(u(3.)).w(u(28. * k)).rounded_full().bg(theme::console_focus()).opacity(k))
             })
         }))

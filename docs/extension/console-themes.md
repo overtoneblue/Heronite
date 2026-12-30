@@ -196,11 +196,13 @@ A few options exist for themes that copy a console's look:
 - `controls.hintStyle: "panel"`: the hints in a box in the bottom-left
   corner instead of a bar;
 - `controls.colourGlyphs`: A, B, X and Y in their classic colours;
+- `interface.tabBar: "underline"`: centred tabs with a line under the active
+  name. LB and RB appear beside the names instead of in the hint bar;
 - `interface.tabBar: "heading"`: the tab's name as the page's heading;
 - `background.silhouette`: a large, faint controller behind the games.
 
 [Green Arc](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/console/green-arc)
-uses all five.
+uses the arc, panel, colour glyphs, heading and silhouette options.
 
 ## The preview
 

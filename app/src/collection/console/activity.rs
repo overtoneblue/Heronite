@@ -524,7 +524,7 @@ impl CollectionView {
     }
 
     /// The pill (`None` while nothing runs).
-    fn activity_pill(&self, floating: bool) -> Option<AnyElement> {
+    pub(super) fn activity_pill(&self, floating: bool) -> Option<AnyElement> {
         // Downloads says how its games go itself.
         let there = self.page == Page::Downloads;
         let tasks: Vec<Task> =

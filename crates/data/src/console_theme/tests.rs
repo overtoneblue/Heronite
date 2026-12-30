@@ -59,6 +59,34 @@ fn pulse_uses_small_whole_portrait_covers() {
 }
 
 #[test]
+fn pulse_uses_underlined_tabs_without_changing_existing_themes() {
+    let pulse = presets::pulse();
+    assert_eq!(pulse.interface.tab_bar.as_str(), "underline");
+    let saved = ConsoleTheme::from_json(&pulse.to_json().unwrap()).unwrap();
+    assert_eq!(saved.interface.tab_bar, pulse.interface.tab_bar);
+    for interface in [json!({}), json!({"tabBar": "top"}), json!({"tabBar": "unknown"})] {
+        let old = ConsoleTheme::from_json(&json!({"format": 1, "interface": interface}).to_string()).unwrap();
+        assert_eq!(old.interface.tab_bar, TabBar::Top);
+    }
+}
+
+#[test]
+fn underlined_tabs_keep_the_bumper_hint_in_the_header_only() {
+    let mut theme = presets::pulse();
+    assert!(theme.tabs.len() > 2);
+    assert!(!theme.show_tab_hint());
+    theme.tabs.truncate(2);
+    assert!(!theme.show_tab_hint());
+    for &style in TabBar::ALL {
+        theme.interface.tab_bar = style;
+        assert_eq!(theme.show_tab_hint(), style != TabBar::Underline);
+    }
+    theme.interface.tab_bar = TabBar::Top;
+    theme.tabs.truncate(1);
+    assert!(!theme.show_tab_hint());
+}
+
+#[test]
 fn pulse_keeps_the_game_page_below_the_fold_without_disabling_sections() {
     let pulse = presets::pulse();
     let saved = serde_json::to_value(&pulse).unwrap();

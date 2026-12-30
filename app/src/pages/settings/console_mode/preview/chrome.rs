@@ -17,6 +17,7 @@ impl Pic<'_, '_> {
         let (font, extra, room) = match self.t.interface.tab_bar {
             TabBar::Bottom => (9., 45., 590.),
             TabBar::Names => (11., 10., 420.),
+            TabBar::Underline => (8., 11., 310.),
             _ if self.spotlight_tab() => (7., 15., 310.),
             _ => (9., 16., 400.),
         };
@@ -92,14 +93,20 @@ impl Pic<'_, '_> {
         self.t.tabs.get(self.tab).is_some_and(|t| matches!(t.layout, Layout::Spotlight | Layout::Cinema))
     }
 
-    /// Spotlight's tabs: the names between LB and RB, the current one in a
-    /// pill of the focus colour, centred.
-    fn spotlight_tabs(&self) -> Div {
-        let mut tabs = div().flex().items_center().gap(self.u(2.)).child(self.key("LB").mr(self.u(4.)));
-        let names = self.tab_names();
-        for n in self.visible_tabs(&names) {
+    /// Centred tabs between LB and RB, with the active name highlighted.
+    fn centred_tabs(&self, names: &[SharedString]) -> Div {
+        let underline = self.t.interface.tab_bar == TabBar::Underline;
+        let gap = if underline { 11. } else { 2. };
+        let mut tabs = div().flex().items_center().gap(self.u(gap)).child(self.key("LB").mr(self.u(4.)));
+        for n in self.visible_tabs(names) {
             let name = names[n].clone();
             let on = n == self.tab;
+            if underline {
+                let text = self.label(name, 8., if on { self.text } else { self.muted }).when(on, |d| d.font_weight(theme::W_BOLD));
+                let line = div().w(self.u(13.)).h(self.u(1.5)).rounded_full().when(on, |d| d.bg(self.accent));
+                tabs = tabs.child(div().flex().flex_col().items_center().gap(self.u(2.)).child(text).child(line));
+                continue;
+            }
             tabs = tabs.child(div().px(self.u(6.5)).py(self.u(2.5)).rounded_full().when(on, |d| d.bg(self.accent)).child(self.label(
                 name,
                 7.,
@@ -150,7 +157,7 @@ impl Pic<'_, '_> {
                 let name = names.get(self.tab).cloned().unwrap_or_default();
                 left = left.child(self.heading(name, 19.).font_weight(theme::W_REGULAR));
             }
-            TabBar::Title | TabBar::Bottom => {}
+            TabBar::Title | TabBar::Bottom | TabBar::Underline => {}
         }
         let mut right = div().flex().items_center().gap(self.u(6.));
         if i.status_icons {
@@ -177,6 +184,7 @@ impl Pic<'_, '_> {
             right = right.child(self.line(18., 4., 0.7));
         }
         let spot = self.spotlight_tab() && i.tab_bar == TabBar::Top;
+        let centred = spot || i.tab_bar == TabBar::Underline;
         let clock = if spot { 12. } else { 10. };
         if i.clock == Clock::On {
             right = right.child(self.label(heronite_data::sessions::time_text(21, 30), clock, self.text));
@@ -198,7 +206,7 @@ impl Pic<'_, '_> {
             .right_0()
             .child(div().flex().items_center().justify_between().px(self.u(22.)).pt(self.u(14.)).child(left).child(right))
             .children(title)
-            .when(spot && names.len() > 1, |d| d.child(self.spotlight_tabs()))
+            .when(centred && names.len() > 1, |d| d.child(self.centred_tabs(&names)))
     }
 
     pub fn bottom_bar(&self) -> Option<Div> {
@@ -262,7 +270,7 @@ impl Pic<'_, '_> {
                 self.bg,
             ));
         let tabs =
-            (self.t.tabs.len() > 1).then(|| hint(div().flex().gap(self.u(2.)).child(self.key("LB")).child(self.key("RB")), tr!("Tabs")));
+            self.t.show_tab_hint().then(|| hint(div().flex().gap(self.u(2.)).child(self.key("LB")).child(self.key("RB")), tr!("Tabs")));
         let system: Vec<Div> = std::iter::once(hint(menu, tr!("Menu"))).chain(tabs).collect();
         let cinema = self.t.tabs.get(self.tab).is_some_and(|t| t.layout == Layout::Cinema);
         // A and X as the theme's `nav.aButton` says, as on the console.

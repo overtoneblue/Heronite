@@ -82,6 +82,7 @@ label_fn!(tab_bar_name, TabBar {
     Title => n_!("Only the current one, centred"),
     Names => n_!("Names only, no buttons"),
     Heading => n_!("Only the current one, large at the left"),
+    Underline => n_!("Underline"),
 });
 label_fn!(hint_style_name, HintStyle { Bar => n_!("A bar along the bottom"), Panel => n_!("A panel in the corner") });
 label_fn!(carousel_style_name, CarouselStyle { Flat => n_!("Side by side"), Arc => n_!("On an arc") });
