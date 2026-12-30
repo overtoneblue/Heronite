@@ -186,6 +186,7 @@ pub fn pulse() -> ConsoleTheme {
             t.tiles.corners = Corners::Soft;
             t.interface.tab_bar = TabBar::Underline;
             t.interface.font = ConsoleFont::Cabin;
+            t.background.motion = BackgroundMotion::Zoom;
             t.controls.hints = Hints::Auto;
             t.layouts.spotlight_clean_home = true;
             t.layouts.spotlight_actions = SpotActions::Play;

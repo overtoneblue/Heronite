@@ -59,6 +59,19 @@ fn pulse_uses_small_whole_portrait_covers() {
 }
 
 #[test]
+fn pulse_selects_a_one_shot_zoom_without_changing_older_themes() {
+    let pulse = presets::pulse();
+    assert_eq!(pulse.background.motion.as_str(), "zoom");
+    let saved = ConsoleTheme::from_json(&pulse.to_json().unwrap()).unwrap();
+    assert_eq!(saved.background.motion, pulse.background.motion);
+    for (value, expected) in [("still", "still"), ("drift", "drift"), ("unknown", "still")] {
+        let json = json!({"format": 1, "background": {"motion": value}});
+        let theme = ConsoleTheme::from_json(&json.to_string()).unwrap();
+        assert_eq!(theme.background.motion.as_str(), expected);
+    }
+}
+
+#[test]
 fn pulse_uses_underlined_tabs_without_changing_existing_themes() {
     let pulse = presets::pulse();
     assert_eq!(pulse.interface.tab_bar.as_str(), "underline");

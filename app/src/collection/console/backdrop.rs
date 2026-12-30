@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{BackgroundMotion, BackgroundSource};
+use heronite_data::console_theme::{BackgroundMotion, BackgroundOptions, BackgroundSource};
 use heronite_images::{ImageRef, Variant};
 
 use super::super::CollectionView;
@@ -39,19 +39,17 @@ fn ease_in_out(t: f32) -> f32 {
 struct Layer {
     key: SharedString,
     img: Arc<RenderImage>,
-    /// Its opacity when it started fading in, and when (`None`: it stays at `from`).
-    from: f32,
+    /// An interrupted fade holds its opacity while the next picture comes in.
+    held: f32,
     start: Option<Instant>,
 }
 
 impl Layer {
     fn opacity(&self, now: Instant) -> f32 {
         match self.start {
-            Some(at) => {
-                let t = now.duration_since(at).as_secs_f32() / ART_FADE.as_secs_f32();
-                self.from + (1. - self.from) * ease_in_out(t)
-            }
-            None => self.from,
+            Some(at) if now.duration_since(at) < ART_FADE => ease_in_out(now.duration_since(at).as_secs_f32() / ART_FADE.as_secs_f32()),
+            Some(_) => 1.,
+            None => self.held,
         }
     }
 }
@@ -63,24 +61,23 @@ pub(crate) struct ArtLayers {
 
 impl ArtLayers {
     fn show(&mut self, key: &SharedString, img: Arc<RenderImage>, now: Instant, animate: bool) {
+        if !animate {
+            self.layers.clear();
+            self.layers.push(Layer { key: key.clone(), img, held: 1., start: None });
+            return;
+        }
         if let Some(top) = self.layers.last_mut().filter(|l| l.key == *key) {
             top.img = img;
             return;
         }
-        if !animate {
-            self.layers = vec![Layer { key: key.clone(), img, from: 1., start: None }];
-            return;
-        }
-        // Everything stops where it is.
-        for l in &mut self.layers {
-            l.from = l.opacity(now);
+        // Keep the visible blend intact, even when returning to a game below the top.
+        // Moving its opaque layer to the front would cut straight to that picture.
+        self.layers.retain_mut(|l| {
+            l.held = l.opacity(now);
             l.start = None;
-        }
-        let from = match self.layers.iter().position(|l| l.key == *key) {
-            Some(i) => self.layers.remove(i).from,
-            None => 0.,
-        };
-        self.layers.push(Layer { key: key.clone(), img, from, start: Some(now) });
+            l.held > SHOWS
+        });
+        self.layers.push(Layer { key: key.clone(), img, held: 0., start: Some(now) });
         self.prune(now);
     }
 
@@ -168,13 +165,29 @@ fn scrim_layers(scrim: Scrim) -> Vec<Div> {
     }
 }
 
+/// Per edge, relative to the viewport. The fade also drives the framing so an
+/// interruption freezes both together and the settled picture needs no timer.
+fn zoom_outset(bg: &BackgroundOptions, opacity: f32, full_motion: bool) -> f32 {
+    if full_motion && bg.motion == BackgroundMotion::Zoom && bg.source != BackgroundSource::Image {
+        0.02 * (1. - opacity)
+    } else {
+        0.
+    }
+}
+
+fn art_image(image: Arc<RenderImage>, outset: f32) -> Img {
+    let span = relative(1. + 2. * outset);
+    img(ImageSource::Render(image)).absolute().left(relative(-outset)).top(relative(-outset)).w(span).h(span).object_fit(ObjectFit::Cover)
+}
+
 /// Slices of [`CollectionView::console_art_band`]: enough that the steps of the fade do not show.
 const BAND_SLICES: usize = 24;
 
 impl CollectionView {
     pub(super) fn console_art_band(&self, scrim: Scrim, top: f32, fade: f32, bar: f32, view: (f32, f32)) -> Option<Div> {
-        let art = self.console.art_layers.layers.last()?.img.clone();
+        let art = self.console.art_layers.layers.last()?;
         let theme = look::theme();
+        let outset = zoom_outset(&theme.background, art.opacity(Instant::now()), motion::on() && !motion::reduced());
         let dim = f32::from(theme.background.dim) / 100.;
         let wash = if look::light() { light_wash(scrim) } else { 0. };
         let (w, h) = view;
@@ -185,7 +198,7 @@ impl CollectionView {
                 .left_0()
                 .w(u(w))
                 .h(u(h))
-                .child(img(ImageSource::Render(art.clone())).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
+                .child(art_image(art.img.clone(), outset))
                 .when(dim > 0., |d| d.child(div().absolute().inset_0().bg(backing(dim))))
                 .when(wash > 0., |d| d.child(div().absolute().inset_0().bg(backing(wash))))
                 .children(scrim_layers(scrim));
@@ -366,8 +379,8 @@ impl CollectionView {
     pub(super) fn render_console_backdrop(&mut self, scrim: Scrim, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = look::theme();
         let layers = self.console_art(scrim != Scrim::Page, window, cx);
-        let drift = theme.background.motion == BackgroundMotion::Drift && motion::on();
-        let art_img = move |i: Arc<RenderImage>| img(ImageSource::Render(i)).absolute().inset_0().size_full().object_fit(ObjectFit::Cover);
+        let full_motion = motion::on() && !motion::reduced();
+        let drift = theme.background.motion == BackgroundMotion::Drift && full_motion;
         let colour =
             (theme.background.source == BackgroundSource::GameColour).then_some(self.console.game_colour).flatten().map(|(r, g, b)| {
                 div().absolute().inset_0().bg(linear_gradient(
@@ -379,7 +392,11 @@ impl CollectionView {
         let mut layer = div().absolute().inset_0().children(colour);
         if scrim != Scrim::Page && !layers.is_empty() {
             let top_key = layers.last().map(|(k, ..)| k.clone()).unwrap_or_default();
-            let stack = div().absolute().inset_0().children(layers.into_iter().map(|(_, i, o)| art_img(i).opacity(o)));
+            let pictures = layers.into_iter().map(|(_, image, opacity)| {
+                let outset = zoom_outset(&theme.background, opacity, full_motion);
+                art_image(image, outset).opacity(opacity)
+            });
+            let stack = div().absolute().inset_0().children(pictures);
             let stack = if drift {
                 // A slow pan and zoom, at a low frame rate (it runs as long
                 // as the screen shows).
@@ -429,4 +446,72 @@ fn silhouette(window: &Window) -> Div {
             ink(0.038),
         )),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{zoom_outset, ArtLayers, ART_FADE};
+    use gpui_kit::RenderImage;
+    use heronite_data::console_theme::{presets, BackgroundMotion, BackgroundSource};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    fn picture() -> Arc<RenderImage> {
+        let frame = image::Frame::new(image::RgbaImage::new(1, 1));
+        Arc::new(RenderImage::new(smallvec::smallvec![frame]))
+    }
+
+    #[test]
+    fn zoom_settles_to_the_original_framing_and_respects_motion_settings() {
+        let mut bg = presets::pulse().background;
+        assert_eq!(zoom_outset(&bg, 0., true), 0.02);
+        assert_eq!(zoom_outset(&bg, 0.5, true), 0.01);
+        assert_eq!(zoom_outset(&bg, 1., true), 0.);
+        assert_eq!(zoom_outset(&bg, 0.5, false), 0.);
+        bg.source = BackgroundSource::Image;
+        assert_eq!(zoom_outset(&bg, 0.5, true), 0.);
+        bg.source = BackgroundSource::Art;
+        for mode in [BackgroundMotion::Still, BackgroundMotion::Drift] {
+            bg.motion = mode;
+            assert_eq!(zoom_outset(&bg, 0.5, true), 0.);
+        }
+    }
+
+    #[test]
+    fn reversing_a_crossfade_does_not_cut_to_the_previous_game() {
+        let mut art = ArtLayers::default();
+        let now = Instant::now();
+        let a = picture();
+        art.show(&"a".into(), a.clone(), now, false);
+        art.show(&"b".into(), picture(), now, true);
+        let midway = now + ART_FADE / 2;
+        let visible_b = |art: &ArtLayers| {
+            art.layers.iter().fold(0., |below, l| {
+                let alpha = l.opacity(midway);
+                below * (1. - alpha) + if l.key.as_ref() == "b" { alpha } else { 0. }
+            })
+        };
+        let before = visible_b(&art);
+        assert!((before - 0.5).abs() < 0.001);
+        art.show(&"a".into(), a, midway, true);
+        assert!((visible_b(&art) - before).abs() < 0.001);
+        art.prune(midway + ART_FADE);
+        assert_eq!(art.layers.len(), 1);
+        assert_eq!(art.layers[0].key.as_ref(), "a");
+        assert!(!art.moving(midway + ART_FADE));
+    }
+
+    #[test]
+    fn disabling_motion_finishes_an_active_fade() {
+        let mut art = ArtLayers::default();
+        let now = Instant::now();
+        let b = picture();
+        art.show(&"a".into(), picture(), now, false);
+        art.show(&"b".into(), b.clone(), now, true);
+        let midway = now + ART_FADE / 2;
+        art.show(&"b".into(), b, midway, false);
+        assert!(!art.moving(midway));
+        assert_eq!(art.layers.len(), 1);
+        assert_eq!(art.layers[0].opacity(midway), 1.);
+    }
 }

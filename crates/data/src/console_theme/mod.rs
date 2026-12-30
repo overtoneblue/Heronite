@@ -176,7 +176,7 @@ str_enum! {
     } default Art
 }
 str_enum! {
-    pub enum BackgroundMotion { Still = "still", Drift = "drift" } default Still
+    pub enum BackgroundMotion { Still = "still", Drift = "drift", Zoom = "zoom" } default Still
 }
 str_enum! {
     pub enum ConsoleFont { Heronite = "heronite", Cabin = "cabin", Rubik = "rubik", System = "system", Mono = "mono" } default Heronite

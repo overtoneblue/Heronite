@@ -199,6 +199,10 @@ A few options exist for themes that copy a console's look:
 - `interface.tabBar: "underline"`: centred tabs with a line under the active
   name. LB and RB appear beside the names instead of in the hint bar;
 - `interface.tabBar: "heading"`: the tab's name as the page's heading;
+- `background.motion: "zoom"`: Pulse's art starts slightly closer and settles
+  as it fades in. `still` (the default) only fades, `drift` keeps moving.
+  Reduced motion keeps just the fade. A fixed background image never zooms
+  between games;
 - `background.silhouette`: a large, faint controller behind the games.
 
 [Green Arc](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/console/green-arc)

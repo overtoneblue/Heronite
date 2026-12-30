@@ -68,7 +68,7 @@ label_fn!(background_name, BackgroundSource {
     Solid => n_!("Solid colour"),
     Image => n_!("Your own picture"),
 });
-label_fn!(bg_motion_name, BackgroundMotion { Still => n_!("Still"), Drift => n_!("Slow drift") });
+label_fn!(bg_motion_name, BackgroundMotion { Still => n_!("Still"), Drift => n_!("Slow drift"), Zoom => n_!("Zoom") });
 label_fn!(font_name, ConsoleFont {
     Heronite => n_!("Heronite"),
     Cabin => n_!("Cabin"),
