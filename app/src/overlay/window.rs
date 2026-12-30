@@ -9,6 +9,7 @@ use heronite_data::overlay_prefs::Side;
 /// Size of the panel in design px (console mode's 1280×800 scale).
 pub const PANEL_W: f32 = 440.;
 pub const PANEL_H: f32 = 912.;
+const COMPACT_H: f32 = 640.;
 /// Gap between the surfaces and the screen edges, in design px.
 pub const EDGE: f32 = 16.;
 /// Size of a notice, in design px.
@@ -175,10 +176,12 @@ pub fn open_panel<V: Render>(
     side: Side,
     layer: bool,
     keyboard: bool,
+    compact: bool,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> anyhow::Result<OpenedPanel<V>> {
     let s = display.scale();
-    let height = (PANEL_H * s).min(display.panel_max_height());
+    let panel_h = if compact { COMPACT_H } else { PANEL_H };
+    let height = (panel_h * s).min(display.panel_max_height());
     let size = size(px(PANEL_W * s), px(height));
     #[cfg(windows)]
     if layer {

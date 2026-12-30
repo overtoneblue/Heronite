@@ -96,7 +96,7 @@ in **All options** and export.
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | `shape`, `fit` (`crop` by default or `whole` to show the full cover in its original proportions), `size`, `titles`, `badges`, `corners`, `focus` |
 | `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |
-| `interface` | `accent`, `font`, `scale`, `clock`, `date`, `statusIcons` (controller, Bluetooth, network and battery), `tabBar`, `headings` |
+| `interface` | `accent`, `font`, `scale`, `clock`, `date`, `statusIcons` (controller, Bluetooth, network and battery), `tabBar`, `headings`, `overlay` |
 | `colors` | `background`, `panel`, `text`, `muted`, `focusText`, `on` (`#rrggbb`) |
 | `controls` | `hints`, `hintStyle`, `colourGlyphs`, `sounds`, `soundStyle` |
 | `gamePage` | `classic`, `hero`, `tabs`, `sheet`, `showcase` |
@@ -199,6 +199,11 @@ A few options exist for themes that copy a console's look:
 - `interface.tabBar: "underline"`: centred tabs with a line under the active
   name. LB and RB appear beside the names instead of in the hint bar;
 - `interface.tabBar: "heading"`: the tab's name as the page's heading;
+- `interface.overlay: "compact"`: Pulse's shorter in-game panel, focused on
+  Back to game. Home keeps quick volume and capture controls. More options
+  holds status and any live performance controls. The full mixer and players
+  stay in Audio (on Home when Audio is hidden). `standard` is the default.
+  This sets the layout only; enable the overlay in Settings → Overlay;
 - `background.motion: "zoom"`: Pulse's art starts slightly closer and settles
   as it fades in. `still` (the default) only fades, `drift` keeps moving.
   Reduced motion keeps just the fade. A fixed background image never zooms

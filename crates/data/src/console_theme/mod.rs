@@ -202,6 +202,10 @@ str_enum! {
     } default Top
 }
 str_enum! {
+    /// Layout of the in-game panel while console mode is active.
+    pub enum OverlayStyle { Standard = "standard", Compact = "compact" } default Standard
+}
+str_enum! {
     /// Shelf titles as written, or in spaced capitals.
     pub enum Headings { Normal = "normal", Spaced = "spaced" } default Normal
 }
@@ -515,6 +519,7 @@ pub struct InterfaceOptions {
     pub status_icons: bool,
     pub motion: Motion,
     pub tab_bar: TabBar,
+    pub overlay: OverlayStyle,
     pub headings: Headings,
 }
 
@@ -530,6 +535,7 @@ impl Default for InterfaceOptions {
             status_icons: true,
             motion: Motion::Full,
             tab_bar: TabBar::Top,
+            overlay: OverlayStyle::Standard,
             headings: Headings::Normal,
         }
     }

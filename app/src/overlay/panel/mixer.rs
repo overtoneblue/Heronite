@@ -44,8 +44,15 @@ impl Line {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Home,
+    Quick,
+    Audio,
+}
+
 /// The rows, their hit targets and controller navigation must have one order.
-fn lines(prefs: &MixerPrefs, a: &AudioState, game: bool, home: bool) -> Vec<Line> {
+fn lines(prefs: &MixerPrefs, a: &AudioState, game: bool, view: View) -> Vec<Line> {
     let mut lines = Vec::new();
     for channel in &prefs.channels {
         let (target, level) = if let Some(id) = a.assigned(channel) {
@@ -59,6 +66,9 @@ fn lines(prefs: &MixerPrefs, a: &AudioState, game: bool, home: bool) -> Vec<Line
         } else {
             (Target::Missing, None)
         };
+        if view == View::Quick && (!matches!(channel.role, Role::System | Role::Game) || level.is_none()) {
+            continue;
+        }
         lines.push(Line {
             label: labels::channel_name(channel).to_owned().into(),
             icon: labels::audio_role(channel.role).1,
@@ -66,8 +76,12 @@ fn lines(prefs: &MixerPrefs, a: &AudioState, game: bool, home: bool) -> Vec<Line
             level,
         });
     }
-    let limit = if home { 4 } else { MAX_CHANNELS };
-    if prefs.show_apps {
+    let limit = match view {
+        View::Quick => 2,
+        View::Home => 4,
+        View::Audio => MAX_CHANNELS,
+    };
+    if prefs.show_apps && view != View::Quick {
         let apps = a.apps.iter().enumerate().filter(|(_, app)| !prefs.hidden_apps.contains(&app.name));
         lines.extend(apps.take(limit.saturating_sub(lines.len())).map(|(i, app)| Line {
             label: app.name.clone().into(),
@@ -117,8 +131,18 @@ fn short_to(name: &str, chars: usize) -> String {
 }
 
 impl OverlayPanel {
+    /// Don't hide media or the full Home mixer when Audio was removed from the tabs.
+    pub(super) fn quick_mix(&self) -> bool {
+        self.compact && self.game.is_some() && self.tab() == super::Tab::Home && self.chosen_tabs.contains(&super::Tab::Audio)
+    }
+
     fn mixer_lines(&self, a: &AudioState) -> Vec<Line> {
-        lines(&self.mixer, a, self.game.is_some(), self.tab() == super::Tab::Home)
+        let view = match self.tab() {
+            super::Tab::Home if self.quick_mix() => View::Quick,
+            super::Tab::Home => View::Home,
+            _ => View::Audio,
+        };
+        lines(&self.mixer, a, self.game.is_some(), view)
     }
 
     fn mixer_line(&self, id: &str, a: &AudioState) -> Option<Line> {
@@ -269,19 +293,21 @@ impl OverlayPanel {
         loading: bool,
         routes: &std::collections::HashMap<String, Vec<Pad>>,
     ) -> Div {
-        let focused = focus.is_some();
+        let block_focus = focus.is_some() && !self.compact;
         let line = |id: &str, item: Line| {
             let unavailable = item.unavailable();
             let (ic, label) = (item.icon, item.label);
             let level = item.level.map(|v| v.volume);
             let muted = item.level.is_some_and(|v| v.muted);
             let on = focus == Some(id);
+            let focused = block_focus || on;
             let route = routes.get(id).cloned();
             let mute: Vec<Pad> = route.clone().map(|r| r.into_iter().chain([Pad::A]).collect()).unwrap_or_default();
             let fg: Hsla = if focused { theme::console_on_focus().into() } else { theme::text_primary().into() };
             let fill = match (muted, focused) {
                 (true, _) => theme::overlay_bar_muted(),
                 (false, true) => theme::overlay_bar_focus(),
+                (false, false) if self.compact => theme::text_primary(),
                 (false, false) => theme::console_btn_x(),
             };
             let value = match level {
@@ -322,7 +348,7 @@ impl OverlayPanel {
                 .px(u(12.))
                 .py(u(10.))
                 .rounded(u(12.))
-                .when(on, |d| d.bg(theme::black_a(0.08)))
+                .when(on, |d| d.bg(if self.compact { theme::console_focus().into() } else { theme::black_a(0.08) }))
                 .on_hover_pads(route.clone().unwrap_or_default())
                 .on_pads(route.unwrap_or_default())
                 .child(
@@ -356,12 +382,15 @@ impl OverlayPanel {
                 )
         };
         // While loading, a placeholder keeps the line (and the block's height).
-        let output = if loading {
+        let quick_output = self.quick_mix() && focus.is_some() && a.outputs.len() > 1;
+        let output = if self.compact && (self.tab() == super::Tab::Audio || (self.quick_mix() && !quick_output)) {
+            None
+        } else if loading {
             Some("\u{2026}".to_string())
         } else {
             a.default_output.and_then(|i| a.outputs.get(i)).map(|o| short(&o.description))
         };
-        let muted_color: Hsla = if focused { theme::console_on_focus().into() } else { theme::text_muted().into() };
+        let muted_color: Hsla = if block_focus { theme::console_on_focus().into() } else { theme::text_muted().into() };
         let mut block = div()
             .relative()
             .flex()
@@ -392,7 +421,7 @@ impl OverlayPanel {
                     .text_color(muted_color)
                     .child(icon(Icon::Headphones, u(15.), muted_color))
                     .child(div().truncate().child(o))
-                    .when(focused && a.outputs.len() > 1, |d| {
+                    .when(block_focus && a.outputs.len() > 1, |d| {
                         d.child(
                             div()
                                 .ml_auto()
@@ -402,7 +431,7 @@ impl OverlayPanel {
                         )
                     })
             }));
-        block = if focused {
+        block = if block_focus {
             block.bg(theme::console_focus()).border_color(theme::white_a(0.55)).shadow(kit::shadow(0.45, 8., 24.))
         } else {
             block.bg(theme::white_a(0.05)).border_color(theme::white_a(0.06))
@@ -413,9 +442,23 @@ impl OverlayPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{lines, AudioState, Device, Level, MixerPrefs, Role, Target};
+    use super::{lines, AudioState, Device, Level, MixerPrefs, Role, Target, View};
     use heronite_data::audio_prefs::Channel;
     use heronite_overlay::audio::{AppAudio, Output};
+
+    #[test]
+    fn quick_levels_keep_only_available_system_and_game_channels() {
+        let prefs = MixerPrefs {
+            channels: vec![Channel::new(Role::Chat), Channel::new(Role::Game), Channel::new(Role::System)],
+            ..Default::default()
+        };
+        let device = Output { name: "tv".into(), description: "TV".into(), level: Some(Level::default()), monitor: None };
+        let mut a = AudioState { outputs: vec![device], default_output: Some(0), game: Some(Level::default()), ..Default::default() };
+        let targets = |a: &AudioState| lines(&prefs, a, true, View::Quick).into_iter().map(|l| l.target).collect::<Vec<_>>();
+        assert_eq!(targets(&a), [Target::Game, Target::Device(Device::Output("tv".into()))]);
+        a.game = None;
+        assert_eq!(targets(&a), [Target::Device(Device::Output("tv".into()))]);
+    }
 
     #[test]
     fn pinned_channels_win_over_detection_and_hidden_apps_keep_their_original_indices() {
@@ -431,13 +474,13 @@ mod tests {
         let device =
             Output { name: "game".into(), description: "Headset".into(), level: Some(Level { volume: 72, muted: false }), monitor: None };
         let state = AudioState { outputs: vec![device], apps: vec![app("Player"), app("Browser")], ..Default::default() };
-        let rows = lines(&prefs, &state, false, false);
+        let rows = lines(&prefs, &state, false, View::Audio);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].label.as_ref(), "My game");
         assert_eq!(rows[0].target, Target::Device(Device::Output("game".into())));
         assert_eq!(rows[0].level.unwrap().volume, 72);
         assert_eq!(rows[1].level, None);
         assert_eq!(rows[2].target, Target::App(1));
-        assert_eq!(lines(&MixerPrefs { show_apps: false, ..prefs }, &state, true, true).len(), 2);
+        assert_eq!(lines(&MixerPrefs { show_apps: false, ..prefs }, &state, true, View::Home).len(), 2);
     }
 }

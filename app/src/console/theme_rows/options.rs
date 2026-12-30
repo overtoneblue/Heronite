@@ -1,5 +1,5 @@
 use super::*;
-use heronite_data::console_theme::{CarouselStyle, HintStyle, IdleGames, WorldAxis, WorldStyle};
+use heronite_data::console_theme::{CarouselStyle, HintStyle, IdleGames, OverlayStyle, WorldAxis, WorldStyle};
 
 pub(super) enum Kind {
     Toggle {
@@ -264,6 +264,7 @@ pub(super) static OPTS: &[Opt] = &[
         theme.interface.scale
     ),
     sel!("interface.tab_bar", Interface, n_!("Tabs"), "", &[], TabBar, tab_bar_name, theme.interface.tab_bar),
+    sel!("interface.overlay", Interface, n_!("Overlay"), "", &[], OverlayStyle, overlay_name, theme.interface.overlay),
     sel!(
         "interface.headings",
         Interface,

@@ -67,6 +67,18 @@ fn audio_shortcut_is_available_even_when_the_theme_hides_status_icons() {
 }
 
 #[test]
+fn the_overlay_can_be_changed_independently_of_console_navigation() {
+    let mut p = classic();
+    let base = p.theme.clone();
+    assert!(rows_of(&p, Card::Interface).iter().any(|r| r.id.as_ref() == "interface.overlay"));
+    assert!(change(&mut p, "interface.overlay", choice(1)));
+    assert_eq!(p.theme.interface.tab_bar, base.interface.tab_bar);
+    let reset = reset_command("interface.overlay", &p, &base).unwrap();
+    assert!(run(&mut p, &reset, &data()));
+    assert_eq!(p.theme, base);
+}
+
+#[test]
 fn cover_fit_can_be_changed_and_reset_independently_of_shape() {
     let mut prefs = classic();
     let base = presets::classic();

@@ -1,4 +1,5 @@
 mod achievements;
+mod compact;
 mod data;
 mod frame_gen;
 mod media;
@@ -109,6 +110,7 @@ pub struct OverlayPanel {
     game: Option<GameNow>,
     controllers: Vec<Controller>,
     scale: f32,
+    compact: bool,
     /// The tabs after Home the user chose, in order (see [`OverlayPanel::tabs`]).
     chosen_tabs: Vec<Tab>,
     tab: usize,
@@ -180,6 +182,7 @@ impl OverlayPanel {
         controllers: Vec<Controller>,
         keyboard: bool,
         scale: f32,
+        compact: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -201,6 +204,7 @@ impl OverlayPanel {
             game,
             controllers,
             scale,
+            compact,
             chosen_tabs: prefs.tabs.shown().map(Tab::from).filter(|t| t.available()).collect(),
             tab: 0,
             nav: ListNav::default(),
@@ -331,14 +335,24 @@ impl OverlayPanel {
         match pad {
             Pad::LB | Pad::RB => {
                 let n = self.tabs().len();
+                if n == 1 {
+                    return true;
+                }
                 self.tab = if pad == Pad::RB { (self.tab + 1) % n } else { (self.tab + n - 1) % n };
                 self.nav.reset();
+                self.nav.set_open_groups(Default::default());
                 self.grid = None;
                 self.error = None;
                 self.tab_shown(cx);
                 return true;
             }
             Pad::B => {
+                if self.compact && self.tab() == Tab::Home {
+                    let rows = self.rows();
+                    if self.nav.on_pad(pad, &rows) == list::Outcome::Moved {
+                        return true;
+                    }
+                }
                 self.close(cx);
                 return true;
             }
@@ -454,6 +468,13 @@ impl OverlayPanel {
                 hint(Btn::Bumpers, tr!("Tabs")),
             ];
         }
+        if self.compact && self.tab() == Tab::Home {
+            let mut hints = self.nav.hints(&rows);
+            let place = self.nav.place(&rows, self.nav.focus);
+            let back = place.child || place.group == Some(true);
+            hints.push(hint(Btn::B, if back { tr!("Back") } else { tr!("Close") }));
+            return hints;
+        }
         // A tab that only says something has nothing to choose.
         let select = (!rows.is_empty()).then(|| hint(Btn::A, tr!("Select")));
         select.into_iter().chain([hint(Btn::B, tr!("Close")), hint(Btn::Bumpers, tr!("Tabs"))]).collect()
@@ -463,7 +484,7 @@ impl OverlayPanel {
         let (title, line) = match &self.game {
             Some(game) => {
                 let session = duration_label(game.game.started.elapsed().as_secs() / 60);
-                let line = match self.data.total_minutes {
+                let line = match self.data.total_minutes.filter(|&m| !self.compact || m > 0) {
                     Some(total) => {
                         let total = duration_label(total);
                         tr!("Session {session} · Total {total}", session, total)
@@ -475,6 +496,9 @@ impl OverlayPanel {
             None => ("Heronite".to_string(), tr!("No game running").to_string()),
         };
         let battery = self.data.controllers.iter().find_map(|(_, b)| *b).map(|b| format!("{}%", b.percent));
+        if self.compact {
+            return self.compact_header(title, line, battery);
+        }
         let info = |ic: Icon, text: String| {
             div()
                 .flex()
@@ -619,6 +643,10 @@ impl OverlayPanel {
 
     fn render_hints(&self) -> Div {
         let keys = self.keyboard || crate::console::look::glyphs() == heronite_data::console_theme::Glyphs::Keyboard;
+        let mut hints = self.hints(keys);
+        if self.compact || self.tabs().len() == 1 {
+            hints.retain(|h| h.btn != Btn::Bumpers);
+        }
         div()
             .flex()
             .flex_none()
@@ -627,10 +655,11 @@ impl OverlayPanel {
             .gap(u(18.))
             .px(u(24.))
             .py(u(16.))
+            .when(self.compact && self.osk.is_some(), |d| d.gap(u(10.)).py(u(10.)))
             .border_t_1()
             .border_color(theme::white_a(0.08))
             .eats_clicks()
-            .children(self.hints(keys).iter().map(|h| kit::hint_item(h, keys, 13., 7.)))
+            .children(hints.iter().map(|h| kit::hint_item(h, keys, if self.compact { 14. } else { 13. }, 7.)))
     }
 
     fn render_body(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -651,9 +680,10 @@ impl OverlayPanel {
         };
         let has_capture = rows.iter().any(|r| r.id.as_ref() == CAPTURES);
         let has_media = rows.iter().any(|r| r.id.as_ref() == MEDIA);
+        let compact_home = self.compact && self.tab() == Tab::Home;
         let list = match audio.filter(|_| has_mixer) {
             // With the mixer, the "Capture" row or the media row: the rows are drawn here.
-            audio if has_mixer || has_capture || has_media => {
+            audio if has_mixer || has_capture || has_media || compact_home => {
                 self.nav.clamp(&rows);
                 let focus = list_active.then(|| rows.get(self.nav.focus).map(|r| r.id.clone())).flatten();
                 let mixer_focus = focus.as_ref().filter(|id| mixer::is_mixer(id)).map(|id| id.to_string());
@@ -664,7 +694,15 @@ impl OverlayPanel {
                     Default::default()
                 };
                 let plain = |i: usize, r: &Row| {
-                    let row = list::render_row_at(r, list_active && i == self.nav.focus, routes.get(r.id.as_ref()).map(Vec::as_slice));
+                    let focused = list_active && i == self.nav.focus;
+                    let route = routes.get(r.id.as_ref()).map(Vec::as_slice);
+                    let row = if compact_home && r.value == list::Value::Action {
+                        compact::action(r, focused, self.nav.place(&rows, i).group)
+                    } else if r.parent.is_some() {
+                        list::render_row_in(r, focused, route, self.nav.place(&rows, i), None, Vec::new())
+                    } else {
+                        list::render_row_at(r, focused, route)
+                    };
                     let pads = if list_active { self.nav.click(&rows, i) } else { Vec::new() };
                     let hover = routes.get(r.id.as_ref()).cloned().unwrap_or_default();
                     div().on_hover_pads(hover).on_pads(pads).child(row)
@@ -680,6 +718,9 @@ impl OverlayPanel {
                 // Which child of the list holds each row (the mixer holds several).
                 let (mut child, mut focus_child) = (0usize, None);
                 for (i, r) in rows.iter().enumerate() {
+                    if !self.nav.shows(&rows, i) {
+                        continue;
+                    }
                     if list_active && i == self.nav.focus {
                         let in_mixer = mixer::is_mixer(&r.id) && r.id.as_ref() != mixer::FIRST;
                         focus_child = Some(if in_mixer { child.saturating_sub(1) } else { child });
@@ -715,7 +756,7 @@ impl OverlayPanel {
                 list.into_any_element()
             }
             // Long lists (several controllers) scroll inside the panel.
-            _ if self.tab() == Tab::Controller => self
+            _ if self.tab() == Tab::Controller || (self.compact && matches!(self.tab(), Tab::Notes | Tab::FrameGen | Tab::Audio)) => self
                 .nav
                 .render_entered(("overlay-rows", self.tab), &rows, list_active, to_rows.as_deref())
                 .flex_1()
@@ -734,7 +775,8 @@ impl OverlayPanel {
         }
         match self.tab() {
             // Additional audio rows take the room of the recent captures (the panel's height is fixed; the Screenshots tab has them).
-            Tab::Home if !self.expanded_mixer() && self.media_player().is_none() => body.child(self.render_recent()),
+            Tab::Home if self.compact && self.chosen_tabs.contains(&Tab::Shots) => body,
+            Tab::Home if !self.expanded_mixer() && (self.quick_mix() || self.media_player().is_none()) => body.child(self.render_recent()),
             Tab::Home => body,
             Tab::Shots => body.child(self.render_grid()),
             Tab::Notes | Tab::Audio | Tab::Controller | Tab::Achievements | Tab::FrameGen => body,
@@ -766,12 +808,12 @@ impl Render for OverlayPanel {
         // Over the game, whatever the theme.
         theme::set_dark_only(true);
         kit::set_scale_value(self.scale);
-        // The window has the panel's fixed size (`window::PANEL_H`): the panel fills it and the tab's content takes what the header and hints leave.
+        // Each tab takes the space left by the header and hints inside the fixed surface.
         let mut panel = div()
             .relative()
             .size_full()
             .child(pointer::layer(WheelAxis::Vertical))
-            .font_family(theme::font_body())
+            .font_family(if self.compact { crate::console::look::fonts().1.into() } else { theme::font_body() })
             .text_color(theme::text_primary())
             .flex()
             .flex_col()
@@ -780,8 +822,13 @@ impl Render for OverlayPanel {
             .border_1()
             .border_color(theme::white_a(0.1))
             .overflow_hidden()
-            .child(self.render_tabs())
-            .child(self.render_header())
+            .map(|d| {
+                if self.compact {
+                    d.child(self.render_header()).child(self.compact_tabs())
+                } else {
+                    d.child(self.render_tabs()).child(self.render_header())
+                }
+            })
             .child(self.render_body(window, cx))
             .when(self.osk.is_none(), |panel| panel.child(self.render_hints()))
             .track_focus(&self.focus)

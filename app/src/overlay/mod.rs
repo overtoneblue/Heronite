@@ -622,7 +622,8 @@ impl OverlayService {
         let (paths, prefs) = (self.data_paths.clone(), self.prefs.clone());
         let display = window::Display::current(cx, self.game_pid());
         let scale = display.scale();
-        match window::open_panel(cx, display, self.prefs.side, layer, keyboard, move |window, cx| {
+        let compact = crate::console::look::theme().interface.overlay == heronite_data::console_theme::OverlayStyle::Compact;
+        match window::open_panel(cx, display, self.prefs.side, layer, keyboard, compact, move |window, cx| {
             #[cfg(windows)]
             {
                 let closing = service.clone();
@@ -633,7 +634,7 @@ impl OverlayService {
                     false
                 });
             }
-            cx.new(|cx| OverlayPanel::new(service, paths, &prefs, game, controllers, keyboard, scale, window, cx))
+            cx.new(|cx| OverlayPanel::new(service, paths, &prefs, game, controllers, keyboard, scale, compact, window, cx))
         }) {
             Ok(opened) => {
                 self.panel = Some(opened.handle);

@@ -76,7 +76,9 @@ impl OverlayPanel {
             None => rows.extend(self.mixer_rows(&audio::AudioState::default())),
             Some(None) => {}
         }
-        rows.extend(self.media_row());
+        if !self.quick_mix() {
+            rows.extend(self.media_row());
+        }
         let Some(game) = &self.game else {
             rows.push(Row::action("launcher", tr!("Open Heronite")).icon(Icon::Home));
             return rows;
@@ -89,9 +91,15 @@ impl OverlayPanel {
                     (Capture::Replay, Some(replay)) => tr!("Save replay · the last {n} s", n = replay.seconds).to_string(),
                     (chosen, _) => chosen.label(),
                 };
-                rows.push(Row::action(CAPTURES, tr!("Capture")).icon(Icon::PhotoCamera).desc(desc));
+                let icon = if self.compact { Icon::Collections } else { Icon::PhotoCamera };
+                rows.push(Row::action(CAPTURES, tr!("Capture")).icon(icon).desc(desc));
             }
         }
+        game_actions(rows, self.game_options(game), self.compact, self.data.game_away)
+    }
+
+    fn game_options(&self, game: &super::GameNow) -> Vec<Row> {
+        let mut rows = Vec::new();
         // When its limiter or MangoHud's HUD can change while it runs.
         if let Some(now) = &game.fps {
             let steps = fps_steps(now.limit);
@@ -118,12 +126,6 @@ impl OverlayPanel {
             let index = self.data.statuses.iter().position(|s| &s.id == id).unwrap_or(0);
             rows.push(Row::choice("status", tr!("Status"), options, index).icon(Icon::Flag));
         }
-        // Only while another window has the focus (after "Back to Heronite", say).
-        if self.data.game_away {
-            rows.push(Row::action("game", tr!("Back to game")).icon(Icon::SportsEsports).desc(tr!("Brings its window to the front")));
-        }
-        rows.push(Row::action("launcher", tr!("Back to Heronite")).icon(Icon::Home).desc(tr!("The game keeps running")));
-        rows.push(Row::action("quit", tr!("Quit game")).icon(Icon::PowerSettingsNew).danger());
         rows
     }
 
@@ -195,11 +197,13 @@ impl OverlayPanel {
         rows.extend(self.mixer_rows(a));
         if !a.outputs.is_empty() {
             let options: Vec<SharedString> = a.outputs.iter().map(|o| mixer::short_row(&o.description).into()).collect();
-            rows.push(Row::choice("output", tr!("Default output"), options, a.default_output.unwrap_or(0)).icon(Icon::Headphones));
+            let row = Row::choice("output", tr!("Default output"), options, a.default_output.unwrap_or(0)).icon(Icon::Headphones);
+            rows.push(if self.compact { row.compact() } else { row });
         }
         if !a.inputs.is_empty() {
             let options: Vec<SharedString> = a.inputs.iter().map(|o| mixer::short_row(&o.description).into()).collect();
-            rows.push(Row::choice("input", tr!("Default mic"), options, a.default_input.unwrap_or(0)).icon(Icon::Mic));
+            let row = Row::choice("input", tr!("Default mic"), options, a.default_input.unwrap_or(0)).icon(Icon::Mic);
+            rows.push(if self.compact { row.compact() } else { row });
         }
         // A pinned mic already offers gain and mute on its own row.
         let in_mixer = |mic: &audio::Output| {
@@ -270,6 +274,7 @@ impl OverlayPanel {
             "capture" => self.with_service(cx, |s, cx| s.screenshot(cx)),
             "replay" => self.with_service(cx, |s, cx| s.save_replay(cx)),
             "launcher" => self.with_service(cx, |s, cx| s.show_launcher(cx)),
+            "game" if !self.data.game_away => self.close(cx),
             "game" => self.back_to_game(cx),
             "quit" => self.ask(Confirm::Quit),
             id if self.notes_activate(id, cx) => {}
@@ -565,4 +570,59 @@ fn hud_row(shown: bool, limits: bool) -> Row {
         (false, false) => (Icon::VisibilityOff, tr!("Hidden until you show it again or the game ends")),
     };
     Row::toggle(MANGOHUD, tr!("Show MangoHud"), shown).icon(ic).desc(line)
+}
+
+fn game_actions(mut rows: Vec<Row>, options: Vec<Row>, compact: bool, away: bool) -> Vec<Row> {
+    if compact {
+        rows.insert(0, Row::action("game", tr!("Back to game")).icon(Icon::PlayArrow));
+        if !options.is_empty() {
+            rows.push(Row::group("more", tr!("More options")).icon(Icon::Tune).always_folds());
+            rows.extend(options.into_iter().map(|r| r.child_of("more")));
+        }
+    } else {
+        rows.extend(options);
+        if away {
+            rows.push(Row::action("game", tr!("Back to game")).icon(Icon::SportsEsports).desc(tr!("Brings its window to the front")));
+        }
+    }
+    rows.push(Row::action("launcher", tr!("Back to Heronite")).icon(Icon::Home).desc(tr!("The game keeps running")));
+    rows.push(Row::action("quit", tr!("Quit game")).icon(Icon::PowerSettingsNew).danger());
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{game_actions, Row};
+    use crate::console::list::{ListNav, Outcome};
+    use crate::console::Pad;
+
+    #[test]
+    fn compact_home_starts_safe_and_keeps_options_out_of_the_quit_route() {
+        let rows = game_actions(vec![Row::action("capture", "Capture")], vec![Row::toggle("status", "Status", false)], true, false);
+        let mut nav = ListNav::default();
+        assert_eq!(nav.on_pad(Pad::A, &rows), Outcome::Activate("game".into()));
+        assert_eq!(nav.route(&rows, rows.len() - 1), vec![Pad::Down; 4]);
+        assert!(rows.last().unwrap().danger);
+        nav.on_pad(Pad::Down, &rows);
+        nav.on_pad(Pad::Down, &rows);
+        assert_eq!(nav.focused(&rows).unwrap().id.as_ref(), "more");
+        assert_eq!(nav.on_pad(Pad::A, &rows), Outcome::Moved);
+        nav.on_pad(Pad::Down, &rows);
+        assert_eq!(nav.focused(&rows).unwrap().id.as_ref(), "status");
+        assert_eq!(nav.on_pad(Pad::B, &rows), Outcome::Moved);
+        assert_eq!(nav.focused(&rows).unwrap().id.as_ref(), "more");
+        nav.on_pad(Pad::Down, &rows);
+        assert_eq!(nav.focused(&rows).unwrap().id.as_ref(), "launcher");
+    }
+
+    #[test]
+    fn only_offer_one_return_action_and_no_empty_group() {
+        for compact in [true, false] {
+            for away in [true, false] {
+                let rows = game_actions(Vec::new(), Vec::new(), compact, away);
+                assert_eq!(rows.iter().filter(|r| r.id == "game").count(), usize::from(compact || away));
+                assert!(!rows.iter().any(|r| r.id == "more"));
+            }
+        }
+    }
 }

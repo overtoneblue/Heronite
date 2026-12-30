@@ -72,6 +72,18 @@ fn pulse_selects_a_one_shot_zoom_without_changing_older_themes() {
 }
 
 #[test]
+fn compact_overlay_is_opt_in_and_round_trips_with_pulse() {
+    let pulse = presets::pulse();
+    let saved = pulse.to_json().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&saved).unwrap()["interface"]["overlay"], "compact");
+    assert_eq!(ConsoleTheme::from_json(&saved).unwrap().interface, pulse.interface);
+    for interface in [json!({}), json!({"overlay": "standard"}), json!({"overlay": "unknown"})] {
+        let old = ConsoleTheme::from_json(&json!({"format": 1, "interface": interface}).to_string()).unwrap();
+        assert_eq!(old.interface, presets::classic().interface);
+    }
+}
+
+#[test]
 fn pulse_uses_underlined_tabs_without_changing_existing_themes() {
     let pulse = presets::pulse();
     assert_eq!(pulse.interface.tab_bar.as_str(), "underline");

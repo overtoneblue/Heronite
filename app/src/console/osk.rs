@@ -292,6 +292,8 @@ impl Osk {
                 .right_0()
                 .bottom_0()
                 .eats_clicks()
+                // In a short overlay the screenshot yields space to the keys and title.
+                .max_h(relative(1.))
                 .flex()
                 .flex_col()
                 .gap(u(12.))
@@ -303,17 +305,19 @@ impl Osk {
                 .border_t_1()
                 .border_b_1()
                 .border_color(kit::ink(0.1))
-                .child(kit::title(self.title.clone(), 18.).px(u(4.)))
+                .child(kit::title(self.title.clone(), 18.).px(u(4.)).flex_none())
                 .children(self.image.clone().map(|path| {
                     div()
                         .h(u(120.))
+                        .min_h_0()
+                        .flex_shrink(1.)
                         .rounded(u(12.))
                         .overflow_hidden()
                         .bg(kit::well(0.35))
                         .child(img(path).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))
                 }))
-                .child(field)
-                .child(self.grid(cx)),
+                .child(field.flex_none())
+                .child(self.grid(cx).flex_none()),
         )
     }
 
