@@ -72,11 +72,13 @@ fn pulse_selects_a_one_shot_zoom_without_changing_older_themes() {
 }
 
 #[test]
-fn compact_overlay_is_opt_in_and_round_trips_with_pulse() {
+fn pulse_selects_the_center_without_migrating_saved_panels() {
     let pulse = presets::pulse();
     let saved = pulse.to_json().unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&saved).unwrap()["interface"]["overlay"], "compact");
+    assert_eq!(serde_json::from_str::<Value>(&saved).unwrap()["interface"]["overlay"], "center");
     assert_eq!(ConsoleTheme::from_json(&saved).unwrap().interface, pulse.interface);
+    let compact = ConsoleTheme::from_json(&json!({"format": 1, "interface": {"overlay": "compact"}}).to_string()).unwrap();
+    assert_eq!(compact.interface.overlay, OverlayStyle::Compact);
     for interface in [json!({}), json!({"overlay": "standard"}), json!({"overlay": "unknown"})] {
         let old = ConsoleTheme::from_json(&json!({"format": 1, "interface": interface}).to_string()).unwrap();
         assert_eq!(old.interface, presets::classic().interface);

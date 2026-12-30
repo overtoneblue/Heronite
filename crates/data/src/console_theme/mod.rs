@@ -203,7 +203,7 @@ str_enum! {
 }
 str_enum! {
     /// Layout of the in-game panel while console mode is active.
-    pub enum OverlayStyle { Standard = "standard", Compact = "compact" } default Standard
+    pub enum OverlayStyle { Standard = "standard", Compact = "compact", Center = "center" } default Standard
 }
 str_enum! {
     /// Shelf titles as written, or in spaced capitals.

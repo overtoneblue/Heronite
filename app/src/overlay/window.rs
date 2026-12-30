@@ -4,6 +4,7 @@ mod windows;
 #[cfg(target_os = "linux")]
 use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellNotSupportedError, LayerShellOptions};
 use gpui_kit::*;
+use heronite_data::console_theme::OverlayStyle;
 use heronite_data::overlay_prefs::Side;
 
 /// Size of the panel in design px (console mode's 1280×800 scale).
@@ -169,20 +170,40 @@ pub struct OpenedPanel<V: 'static> {
     pub shown: Option<Task<anyhow::Result<Option<heronite_platform::overlay_window::FocusReturn>>>>,
 }
 
-/// Opens the panel along one side of the screen.
+/// A side panel or, for the dashboard, a transparent surface on the game's output.
 pub fn open_panel<V: Render>(
     cx: &mut App,
     display: Display,
     side: Side,
     layer: bool,
     keyboard: bool,
-    compact: bool,
+    style: OverlayStyle,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> anyhow::Result<OpenedPanel<V>> {
     let s = display.scale();
-    let panel_h = if compact { COMPACT_H } else { PANEL_H };
+    if style == OverlayStyle::Center {
+        #[cfg(target_os = "linux")]
+        if layer {
+            // Let the compositor supply the actual output dimensions. The largest
+            // display in GPUI can be a different one, with a different scale.
+            let mut opts = options("overlay", size(px(0.), px(0.)), side, false, px(0.), true, keyboard);
+            if let WindowKind::LayerShell(shell) = &mut opts.kind {
+                shell.anchor = Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
+                shell.exclusive_zone = Some(px(-1.));
+            }
+            return Ok(OpenedPanel { handle: cx.open_window(opts, build)? });
+        }
+        #[cfg(windows)]
+        if layer {
+            let screen = display.screen?;
+            let size = size(px(screen.width as f32 / screen.scale), px(screen.logical_height()));
+            let (handle, shown) = windows::open(cx, Ok(screen), "overlay", size, Side::Left, false, 0., build)?;
+            return Ok(OpenedPanel { handle, shown: Some(shown) });
+        }
+    }
+    let panel_h = if style == OverlayStyle::Compact { COMPACT_H } else { PANEL_H };
     let height = (panel_h * s).min(display.panel_max_height());
-    let size = size(px(PANEL_W * s), px(height));
+    let size = if style == OverlayStyle::Center { size(px(1280.), px(720.)) } else { size(px(PANEL_W * s), px(height)) };
     #[cfg(windows)]
     if layer {
         let (handle, shown) = windows::open(cx, display.screen, "overlay", size, side, false, EDGE * s, build)?;

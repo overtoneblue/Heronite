@@ -1,4 +1,5 @@
 mod achievements;
+mod center;
 mod compact;
 mod data;
 mod frame_gen;
@@ -12,6 +13,7 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::console_theme::OverlayStyle;
 use heronite_data::overlay_prefs::{OverlayPrefs, PanelTab};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -111,6 +113,7 @@ pub struct OverlayPanel {
     controllers: Vec<Controller>,
     scale: f32,
     compact: bool,
+    center: Option<center::Center>,
     /// The tabs after Home the user chose, in order (see [`OverlayPanel::tabs`]).
     chosen_tabs: Vec<Tab>,
     tab: usize,
@@ -182,7 +185,7 @@ impl OverlayPanel {
         controllers: Vec<Controller>,
         keyboard: bool,
         scale: f32,
-        compact: bool,
+        style: OverlayStyle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -204,7 +207,8 @@ impl OverlayPanel {
             game,
             controllers,
             scale,
-            compact,
+            compact: style != OverlayStyle::Standard,
+            center: (style == OverlayStyle::Center).then(center::Center::default),
             chosen_tabs: prefs.tabs.shown().map(Tab::from).filter(|t| t.available()).collect(),
             tab: 0,
             nav: ListNav::default(),
@@ -271,7 +275,12 @@ impl OverlayPanel {
         self.tabs().get(self.tab).copied().unwrap_or(Tab::Home)
     }
 
-    fn tab_shown(&mut self, cx: &mut Context<Self>) {
+    fn switch_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.tab = index;
+        self.nav.reset();
+        self.nav.set_open_groups(Default::default());
+        self.grid = None;
+        self.error = None;
         if self.tab() == Tab::Audio {
             self.load_audio(cx);
         }
@@ -332,21 +341,27 @@ impl OverlayPanel {
             self.confirm_pad(confirm, pad, cx);
             return true;
         }
+        if self.dashboard() {
+            self.dashboard_pad(pad, cx);
+            return true;
+        }
         match pad {
             Pad::LB | Pad::RB => {
                 let n = self.tabs().len();
                 if n == 1 {
                     return true;
                 }
-                self.tab = if pad == Pad::RB { (self.tab + 1) % n } else { (self.tab + n - 1) % n };
-                self.nav.reset();
-                self.nav.set_open_groups(Default::default());
-                self.grid = None;
-                self.error = None;
-                self.tab_shown(cx);
+                let next = if pad == Pad::RB { (self.tab + 1) % n } else { (self.tab + n - 1) % n };
+                self.switch_tab(next, cx);
                 return true;
             }
             Pad::B => {
+                if let Some(center) = &mut self.center {
+                    center.detail = false;
+                    self.grid = None;
+                    self.error = None;
+                    return true;
+                }
                 if self.compact && self.tab() == Tab::Home {
                     let rows = self.rows();
                     if self.nav.on_pad(pad, &rows) == list::Outcome::Moved {
@@ -644,6 +659,13 @@ impl OverlayPanel {
     fn render_hints(&self) -> Div {
         let keys = self.keyboard || crate::console::look::glyphs() == heronite_data::console_theme::Glyphs::Keyboard;
         let mut hints = self.hints(keys);
+        if self.center.is_some() && self.osk.is_none() && self.confirm.is_none() && self.viewer.is_none() {
+            for h in &mut hints {
+                if h.btn == Btn::B {
+                    *h = hint(Btn::B, tr!("Back"));
+                }
+            }
+        }
         if self.compact || self.tabs().len() == 1 {
             hints.retain(|h| h.btn != Btn::Bumpers);
         }
@@ -807,32 +829,46 @@ impl Render for OverlayPanel {
         self.icons_frame(window);
         // Over the game, whatever the theme.
         theme::set_dark_only(true);
-        kit::set_scale_value(self.scale);
-        // Each tab takes the space left by the header and hints inside the fixed surface.
-        let mut panel = div()
+        if self.center.is_some() {
+            // Layer-shell supplies the output size in its first configure. Until
+            // then there are no pixels for the dashboard's SVGs or entrance.
+            let bounds = window.viewport_size();
+            if bounds.width <= px(0.) || bounds.height <= px(0.) {
+                return div();
+            }
+            kit::set_scale(window);
+        } else {
+            kit::set_scale_value(self.scale);
+        }
+        let axis = if self.dashboard() && self.confirm.is_none() { WheelAxis::Horizontal } else { WheelAxis::Vertical };
+        let root = div()
             .relative()
             .size_full()
-            .child(pointer::layer(WheelAxis::Vertical))
+            .child(pointer::layer(axis))
             .font_family(if self.compact { crate::console::look::fonts().1.into() } else { theme::font_body() })
             .text_color(theme::text_primary())
-            .flex()
-            .flex_col()
-            .rounded(u(24.))
-            .bg(theme::overlay_fill())
-            .border_1()
-            .border_color(theme::white_a(0.1))
-            .overflow_hidden()
-            .map(|d| {
-                if self.compact {
-                    d.child(self.render_header()).child(self.compact_tabs())
-                } else {
-                    d.child(self.render_tabs()).child(self.render_header())
-                }
-            })
-            .child(self.render_body(window, cx))
-            .when(self.osk.is_none(), |panel| panel.child(self.render_hints()))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key));
+        let mut panel = if self.center.is_some() {
+            root.child(self.render_center(window, cx))
+        } else {
+            root.flex()
+                .flex_col()
+                .rounded(u(24.))
+                .bg(theme::overlay_fill())
+                .border_1()
+                .border_color(theme::white_a(0.1))
+                .overflow_hidden()
+                .map(|d| {
+                    if self.compact {
+                        d.child(self.render_header()).child(self.compact_tabs())
+                    } else {
+                        d.child(self.render_tabs()).child(self.render_header())
+                    }
+                })
+                .child(self.render_body(window, cx))
+                .when(self.osk.is_none(), |panel| panel.child(self.render_hints()))
+        };
         if let Some(confirm) = &self.confirm {
             let (title, message) = match confirm {
                 Confirm::Quit => (
@@ -858,7 +894,15 @@ impl Render for OverlayPanel {
                     .inset_0()
                     .flex()
                     .flex_col()
-                    .child(div().relative().flex_1().min_h_0().child(osk.clone()))
+                    .when(self.center.is_some(), |d| d.occlude().items_center().justify_center().bg(theme::black_a(0.6)))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .when(self.center.is_some(), |d| d.w(u(640.)).max_w(relative(0.95)).max_h(u(610.)))
+                            .child(osk.clone()),
+                    )
                     .child(self.render_hints().rounded_b(u(24.)).bg(theme::console_sidebar())),
             );
         } else {

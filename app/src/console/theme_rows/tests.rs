@@ -72,6 +72,8 @@ fn the_overlay_can_be_changed_independently_of_console_navigation() {
     let base = p.theme.clone();
     assert!(rows_of(&p, Card::Interface).iter().any(|r| r.id.as_ref() == "interface.overlay"));
     assert!(change(&mut p, "interface.overlay", choice(1)));
+    assert!(change(&mut p, "interface.overlay", choice(2)));
+    assert_eq!(p.theme.interface.overlay, heronite_data::console_theme::OverlayStyle::Center);
     assert_eq!(p.theme.interface.tab_bar, base.interface.tab_bar);
     let reset = reset_command("interface.overlay", &p, &base).unwrap();
     assert!(run(&mut p, &reset, &data()));

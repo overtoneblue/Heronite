@@ -87,7 +87,7 @@ label_fn!(tab_bar_name, TabBar {
 label_fn!(hint_style_name, HintStyle { Bar => n_!("A bar along the bottom"), Panel => n_!("A panel in the corner") });
 label_fn!(carousel_style_name, CarouselStyle { Flat => n_!("Side by side"), Arc => n_!("On an arc") });
 label_fn!(spot_actions_name, SpotActions { Full => n_!("Play, status, favourite, more"), Play => n_!("Play and more") });
-label_fn!(overlay_name, OverlayStyle { Standard => n_!("Standard"), Compact => n_!("Compact") });
+label_fn!(overlay_name, OverlayStyle { Standard => n_!("Standard"), Compact => n_!("Compact"), Center => n_!("Dashboard") });
 label_fn!(headings_name, Headings { Normal => n_!("As written"), Spaced => n_!("Spaced capitals") });
 label_fn!(clock_name, Clock { On => n_!("Shown"), Off => n_!("Hidden") });
 label_fn!(motion_name, Motion { Full => n_!("Full"), Reduced => n_!("Reduced"), Off => n_!("Off") });

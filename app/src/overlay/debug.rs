@@ -16,18 +16,22 @@ pub(super) fn start(entity: &Entity<OverlayService>, cx: &mut App) {
     let entity = entity.clone();
     let paths = entity.read(cx).data_paths.clone();
     if wanted.as_deref() == Some("none") {
-        entity.update(cx, |s, cx| {
-            s.debug_window = mode != "layer";
-            // In memory only: the saved options stay as they are.
-            s.prefs.without_game = true;
-            match crate::env::value("HERONITE_DEBUG_OVERLAY_KEYBOARD").filter(|v| v != "0").as_deref() {
-                Some(_) => s.open_panel_with(true, cx),
-                None => s.open_panel(cx),
-            }
-            if let Some(panel) = s.panel {
-                cx.spawn(async move |_, cx| play_script(panel, cx).await).detach();
-            }
-        });
+        // Let the main window install its console preset, as for a simulated game.
+        cx.spawn(async move |cx| {
+            entity.update(cx, |s, cx| {
+                s.debug_window = mode != "layer";
+                // In memory only: the saved options stay as they are.
+                s.prefs.without_game = true;
+                match crate::env::value("HERONITE_DEBUG_OVERLAY_KEYBOARD").filter(|v| v != "0").as_deref() {
+                    Some(_) => s.open_panel_with(true, cx),
+                    None => s.open_panel(cx),
+                }
+                if let Some(panel) = s.panel {
+                    cx.spawn(async move |_, cx| play_script(panel, cx).await).detach();
+                }
+            });
+        })
+        .detach();
         return;
     }
     entity.update(cx, |s, _| {

@@ -19,6 +19,7 @@ const SHOTS: usize = 12;
 #[derive(Default)]
 pub struct Data {
     pub total_minutes: Option<u64>,
+    pub artwork: Vec<heronite_images::ImageRef>,
     pub statuses: Vec<CompletionStatus>,
     /// The game's status id (resolved: never empty once loaded).
     pub status_id: Option<String>,
@@ -88,6 +89,28 @@ fn load(paths: &DataPaths, app_name: &str, info: Option<&SessionInfo>) -> Loaded
     }
 }
 
+/// Opening the overlay must not contact a store or wait on a download.
+fn artwork(paths: &DataPaths, lib: Option<std::sync::Arc<heronite_data::Library>>, info: &SessionInfo) -> Vec<heronite_images::ImageRef> {
+    use heronite_images::ImageRef;
+    // A shortcut can bring up the panel before the collection has finished loading.
+    let Some(lib) = lib.or_else(|| heronite_data::Library::load_with(paths, true).ok().map(std::sync::Arc::new)) else { return Vec::new() };
+    let Some(game) = lib.games.iter().find(|g| g.app_name == info.app_name && g.runner == info.runner) else { return Vec::new() };
+    let key = game.key.clone();
+    let art = crate::images::ArtChains::new(lib);
+    let cache = paths.images_cache_dir();
+    art.stage(&key)
+        .into_iter()
+        .chain(art.cover(&key))
+        .filter_map(|source| {
+            let file = match source {
+                ImageRef::Url(url) => heronite_images::cache_path(&cache, &url),
+                other => other.local_path()?,
+            };
+            file.is_file().then_some(ImageRef::File(file))
+        })
+        .collect()
+}
+
 impl OverlayPanel {
     /// Starts every read; each lands in `data` and redraws.
     pub(super) fn load_all(&mut self, paths: DataPaths, cx: &mut Context<Self>) {
@@ -99,6 +122,19 @@ impl OverlayPanel {
         // Play time, status and captures are the game's.
         let Some(game) = &self.game else { return };
         let app_name = game.game.app_name.clone();
+        if let Some(info) = game.info.clone().filter(|_| self.center.is_some()) {
+            let lib = crate::pages::shelf::GameArt::library(cx);
+            let paths = paths.clone();
+            cx.spawn(async move |this, cx| {
+                let art = cx.background_spawn(async move { artwork(&paths, lib, &info) }).await;
+                this.update(cx, |this, cx| {
+                    this.data.artwork = art;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
         let info = game.info.clone();
         cx.spawn(async move |this, cx| {
             let loaded = cx.background_spawn(async move { load(&paths, &app_name, info.as_ref()) }).await;

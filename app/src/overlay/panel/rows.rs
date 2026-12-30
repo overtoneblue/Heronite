@@ -95,6 +95,11 @@ impl OverlayPanel {
                 rows.push(Row::action(CAPTURES, tr!("Capture")).icon(icon).desc(desc));
             }
         }
+        if self.center.is_some() {
+            rows.insert(0, Row::action("game", tr!("Back to game")).icon(Icon::PlayArrow));
+            rows.extend(self.game_options(game));
+            return rows;
+        }
         game_actions(rows, self.game_options(game), self.compact, self.data.game_away)
     }
 
@@ -268,7 +273,7 @@ impl OverlayPanel {
         }
     }
 
-    fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
         self.error = None;
         match id {
             "capture" => self.with_service(cx, |s, cx| s.screenshot(cx)),

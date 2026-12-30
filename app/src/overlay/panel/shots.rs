@@ -187,7 +187,7 @@ impl OverlayPanel {
 }
 
 /// "21:04" today, else the day ("12 Oct").
-fn taken_label(ms: f64) -> Option<String> {
+pub(super) fn taken_label(ms: f64) -> Option<String> {
     use chrono::{Local, TimeZone};
     let t = Local.timestamp_millis_opt(ms as i64).single()?;
     if t.date_naive() == Local::now().date_naive() {

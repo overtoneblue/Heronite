@@ -185,7 +185,7 @@ pub fn pulse() -> ConsoleTheme {
             t.tiles.fit = CoverFit::Whole;
             t.tiles.corners = Corners::Soft;
             t.interface.tab_bar = TabBar::Underline;
-            t.interface.overlay = OverlayStyle::Compact;
+            t.interface.overlay = OverlayStyle::Center;
             t.interface.font = ConsoleFont::Cabin;
             t.background.motion = BackgroundMotion::Zoom;
             t.controls.hints = Hints::Auto;

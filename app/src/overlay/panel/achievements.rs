@@ -31,7 +31,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    fn set(&self) -> Option<&AchievementSet> {
+    pub(super) fn set(&self) -> Option<&AchievementSet> {
         self.game.primary(&self.order)
     }
 }

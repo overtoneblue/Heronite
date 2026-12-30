@@ -199,11 +199,14 @@ A few options exist for themes that copy a console's look:
 - `interface.tabBar: "underline"`: centred tabs with a line under the active
   name. LB and RB appear beside the names instead of in the hint bar;
 - `interface.tabBar: "heading"`: the tab's name as the page's heading;
-- `interface.overlay: "compact"`: Pulse's shorter in-game panel, focused on
-  Back to game. Home keeps quick volume and capture controls. More options
-  holds status and any live performance controls. The full mixer and players
-  stay in Audio (on Home when Audio is hidden). `standard` is the default.
-  This sets the layout only; enable the overlay in Settings → Overlay;
+- `interface.overlay: "center"`: Pulse's in-game Dashboard. Left and Right
+  move between cards. Down goes to the icon row, Up returns to the cards.
+  Select a page to open its controls, switch pages with LB/RB and press B
+  to return. The game card returns to the game, without assuming it paused.
+  The dock follows the enabled tabs. The dashboard uses local or cached game
+  art and keeps the game visible underneath. Without a running game it omits
+  capture and quit. `compact` and `standard` (default) keep the side panel.
+  The layout is chosen when the overlay opens. Enable it in Settings → Overlay;
 - `background.motion: "zoom"`: Pulse's art starts slightly closer and settles
   as it fades in. `still` (the default) only fades, `drift` keeps moving.
   Reduced motion keeps just the fade. A fixed background image never zooms
